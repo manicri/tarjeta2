@@ -1,0 +1,191 @@
+import jsQR from 'jsqr';
+import { Camera, QrCode, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+
+interface QrScannerModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onScanSuccess: (clientId: string) => void;
+}
+
+function extractClientId(rawValue: string): string | null {
+  const trimmed = rawValue.trim();
+  if (trimmed.startsWith('MAROBEL:')) {
+    const id = trimmed.slice('MAROBEL:'.length).trim();
+    return /^[A-Za-z0-9_-]{4,40}$/.test(id) ? id : null;
+  }
+  if (/^MRB-[A-Za-z0-9_-]{4,32}$/i.test(trimmed)) {
+    return trimmed.toUpperCase();
+  }
+  return null;
+}
+
+export const QrScannerModal: React.FC<QrScannerModalProps> = ({
+  isOpen,
+  onClose,
+  onScanSuccess,
+}) => {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [manualCode, setManualCode] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    let stream: MediaStream | null = null;
+    let rafId = 0;
+    let stopped = false;
+
+    const startCamera = async () => {
+      setCameraError(null);
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setCameraError('Tu navegador no permite acceso directo a la cámara. Ingresa el código ID manualmente.');
+        return;
+      }
+
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false,
+        });
+
+        if (stopped) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+
+        const video = videoRef.current;
+        if (!video) return;
+        video.srcObject = stream;
+        await video.play();
+
+        const scanFrame = () => {
+          if (stopped) return;
+          const v = videoRef.current;
+          const canvas = canvasRef.current;
+          if (v && canvas && v.readyState === v.HAVE_ENOUGH_DATA && v.videoWidth > 0) {
+            canvas.width = v.videoWidth;
+            canvas.height = v.videoHeight;
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            if (ctx) {
+              ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+              const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+              const decoded = jsQR(imageData.data, imageData.width, imageData.height, {
+                inversionAttempts: 'dontInvert',
+              });
+              if (decoded && decoded.data) {
+                const clientId = extractClientId(decoded.data);
+                if (clientId) {
+                  stopped = true;
+                  onScanSuccess(clientId);
+                  return;
+                }
+              }
+            }
+          }
+          rafId = requestAnimationFrame(scanFrame);
+        };
+
+        rafId = requestAnimationFrame(scanFrame);
+      } catch {
+        setCameraError('No pudimos activar la cámara. Verifica los permisos o ingresa el código de la tarjeta abajo.');
+      }
+    };
+
+    void startCamera();
+
+    return () => {
+      stopped = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      if (stream) {
+        stream.getTracks().forEach((t) => t.stop());
+      }
+    };
+  }, [isOpen, onScanSuccess]);
+
+  if (!isOpen) return null;
+
+  const handleManualSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const id = extractClientId(manualCode) || manualCode.trim().toUpperCase();
+    if (id.length >= 4) {
+      onScanSuccess(id);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1E1E1E]/65 backdrop-blur-sm p-0 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="qr-scanner-title"
+    >
+      <div className="w-full max-w-md rounded-t-3xl sm:rounded-3xl border border-[#9E6B3B]/30 bg-[#F6F0E6] p-5 sm:p-6 shadow-2xl">
+        <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-[#5D3A1A]/20 sm:hidden" aria-hidden="true" />
+
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E5D7C5] text-[#5D3A1A]">
+              <QrCode className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div>
+              <h3 id="qr-scanner-title" className="font-display text-2xl font-semibold text-[#5D3A1A]">
+                Escanear Tarjeta QR
+              </h3>
+              <p className="text-xs text-[#5D3A1A]/75">Enfoca el reverso de la tarjeta de tu clienta</p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex h-11 w-11 items-center justify-center rounded-full text-[#5D3A1A] hover:bg-[#E5D7C5]"
+            aria-label="Cerrar escáner QR"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="mt-4 overflow-hidden rounded-2xl border border-[#9E6B3B]/30 bg-[#1E1E1E] relative aspect-square max-h-[300px] w-full flex items-center justify-center">
+          {cameraError ? (
+            <div className="p-6 text-center text-sm text-[#F6F0E6]/90">
+              <Camera className="mx-auto h-8 w-8 text-[#E3B8A8] mb-2" aria-hidden="true" />
+              <p>{cameraError}</p>
+            </div>
+          ) : (
+            <>
+              <video
+                ref={videoRef}
+                playsInline
+                muted
+                className="h-full w-full object-cover"
+              />
+              <canvas ref={canvasRef} className="hidden" />
+              <div
+                className="pointer-events-none absolute inset-10 rounded-2xl border-2 border-[#E3B8A8]/80 shadow-[0_0_0_9999px_rgba(30,30,30,0.35)]"
+                aria-hidden="true"
+              />
+            </>
+          )}
+        </div>
+
+        <form onSubmit={handleManualSubmit} className="mt-4 flex gap-2">
+          <input
+            type="text"
+            value={manualCode}
+            onChange={(e) => setManualCode(e.target.value)}
+            placeholder="O escribe el ID (ej. MRB-A1B2C3D4)"
+            className="min-h-[44px] flex-1 rounded-xl border border-[#9E6B3B]/35 bg-white/80 px-3.5 text-sm text-[#1E1E1E] placeholder:text-[#5D3A1A]/45 focus:border-[#5D3A1A] focus:outline-none"
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-xl bg-[#5D3A1A] px-4 text-sm font-semibold text-[#F6F0E6] transition hover:bg-[#1E1E1E] whitespace-nowrap shrink-0"
+          >
+            Abrir
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+};

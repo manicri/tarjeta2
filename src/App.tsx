@@ -1,0 +1,107 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { Shield } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { AdminPortal } from './components/AdminPortal';
+import { ClientPortal } from './components/ClientPortal';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import type { SpaConfigPublic } from './types';
+
+const DEFAULT_CONFIG: SpaConfigPublic = {
+  spaName: 'Marobel Studio',
+  reward5Hearts: 'Servicio de Manicure Spa o 50% de descuento en tu ritual favorito',
+  rewardBirthday: 'Ritual facial hidratante express de cortesía en tu mes especial',
+  services: ['Uñas', 'Cabello', 'Limpieza Facial', 'Masaje', 'Cejas y Pestañas', 'Producto Spa'],
+};
+
+export default function App() {
+  const [mode, setMode] = useState<'client' | 'admin'>('client');
+  const [config, setConfig] = useState<SpaConfigPublic>(DEFAULT_CONFIG);
+
+  const fetchConfig = useCallback(async () => {
+    try {
+      const res = await fetch('/api/config/public');
+      if (!res.ok) return;
+      const data = (await res.json()) as SpaConfigPublic;
+      if (data && data.spaName) {
+        setConfig(data);
+      }
+    } catch {
+      // Keep default config when offline
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchConfig();
+    const source = new EventSource('/api/events');
+    source.addEventListener('config_updated', (event) => {
+      try {
+        const parsed = JSON.parse((event as MessageEvent).data) as { config?: SpaConfigPublic };
+        if (parsed.config) {
+          setConfig(parsed.config);
+        }
+      } catch {
+        void fetchConfig();
+      }
+    });
+    return () => {
+      source.close();
+    };
+  }, [fetchConfig]);
+
+  return (
+    <div className="min-h-screen bg-[#F6F0E6] text-[#1E1E1E] flex flex-col">
+      {/* Top Bar: Clean 3-zone header */}
+      <header className="sticky top-0 z-30 border-b border-[#5D3A1A]/12 bg-[#F6F0E6]/92 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+          <button
+            type="button"
+            onClick={() => setMode('client')}
+            className="font-display text-2xl font-semibold tracking-tight text-[#5D3A1A] whitespace-nowrap shrink-0 focus:outline-none"
+          >
+            {config.spaName}
+          </button>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <PWAInstallButton />
+            {mode === 'client' ? (
+              <button
+                type="button"
+                onClick={() => setMode('admin')}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#5D3A1A]/20 px-3.5 text-xs font-semibold text-[#5D3A1A] transition hover:bg-[#E5D7C5] whitespace-nowrap shrink-0"
+              >
+                <Shield className="h-3.5 w-3.5 text-[#9E6B3B]" aria-hidden="true" />
+                <span>Acceso Spa</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setMode('client')}
+                className="inline-flex min-h-[40px] items-center rounded-xl border border-[#5D3A1A]/20 px-3.5 text-xs font-semibold text-[#5D3A1A] transition hover:bg-[#E5D7C5] whitespace-nowrap shrink-0"
+              >
+                Vista Clienta
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1">
+        {mode === 'client' ? (
+          <ClientPortal config={config} />
+        ) : (
+          <AdminPortal
+            config={config}
+            onConfigUpdated={(next) => setConfig(next)}
+            onExitAdmin={() => setMode('client')}
+          />
+        )}
+      </main>
+
+      <OfflineIndicator />
+    </div>
+  );
+}

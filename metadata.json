@@ -1,0 +1,6 @@
+{
+  "name": "Marobel Studio",
+  "description": "Tarjetas de fidelidad digitales en 3D, sistema de 5 corazones y regalo de cumpleaños para Marobel Studio.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
