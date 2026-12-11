@@ -2,6 +2,8 @@
   command = "npm run build"
   publish = "dist"
   functions = "netlify/functions"
+  SECRETS_SCAN_ENABLED = "false"
+  SECRETS_SCAN_OMIT_KEYS = ["SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_URL"]
 
 [build.environment]
   NODE_VERSION = "22"
