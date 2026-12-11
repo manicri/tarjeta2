@@ -2,6 +2,7 @@ export interface SpaConfigPublic {
   spaName: string;
   reward5Hearts: string;
   rewardBirthday: string;
+  whatsappNumber: string;
   services: string[];
 }
 
@@ -16,6 +17,7 @@ export interface ClientHistoryEntry {
 
 export interface ClientCardData {
   id: string;
+  memberNumber: number;
   nombre: string;
   cedula: string;
   birthDay: number;
@@ -27,6 +29,7 @@ export interface ClientCardData {
   isBirthdayMonth: boolean;
   birthdayGiftAvailable: boolean;
   birthdayGiftRedeemedThisYear: boolean;
+  lastVisitAt: string;
   createdAt: string;
   updatedAt: string;
   history: ClientHistoryEntry[];
@@ -37,8 +40,15 @@ export interface ClientAdminRecord extends ClientCardData {
   birthYear: number | null;
 }
 
+export interface AdminDashboardStats {
+  heartsToday: number;
+  birthdaysThisMonth: number;
+  clientsWithRewardReady: number;
+}
+
 export interface BirthdayClientRecord {
   id: string;
+  memberNumber: number;
   nombre: string;
   cedula: string;
   celular: string;

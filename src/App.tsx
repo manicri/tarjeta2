@@ -14,7 +14,8 @@ const DEFAULT_CONFIG: SpaConfigPublic = {
   spaName: 'Marobel Studio',
   reward5Hearts: 'Servicio de Manicure Spa o 50% de descuento en tu ritual favorito',
   rewardBirthday: 'Ritual facial hidratante express de cortesía en tu mes especial',
-  services: ['Uñas', 'Cabello', 'Limpieza Facial', 'Masaje', 'Cejas y Pestañas', 'Producto Spa'],
+  whatsappNumber: '',
+  services: ['Uñas', 'Cabello', 'Cejas/Pestañas', 'Limpieza Facial', 'Masaje', 'Producto'],
 };
 
 export default function App() {

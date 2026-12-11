@@ -1,8 +1,9 @@
-import { Gift, Heart, RotateCw, Sparkles } from 'lucide-react';
-import { motion } from 'motion/react';
+import { Crown, Gift, Heart, RotateCw, Sparkles } from 'lucide-react';
+import { motion, useReducedMotion } from 'motion/react';
 import QRCode from 'qrcode';
 import React, { useEffect, useState } from 'react';
 import type { ClientCardData, SpaConfigPublic } from '../types';
+import { formatMemberNumber, getLoyaltyTier } from '../utils/loyalty';
 
 interface LoyaltyWalletCard3DProps {
   client: ClientCardData;
@@ -11,31 +12,59 @@ interface LoyaltyWalletCard3DProps {
 
 function getMotivationalMessage(hearts: number): string {
   if (hearts <= 0) {
-    return '¡Bienvenida! Con tu próximo servicio sumas tu primer corazón.';
+    return 'Suma tu primer corazón en tu próxima visita.';
   }
   if (hearts < 4) {
     const remaining = 5 - hearts;
     return `¡Te faltan ${remaining} corazones para tu premio!`;
   }
   if (hearts === 4) {
-    return '¡Solo te falta 1 corazón para desbloquear tu premio!';
+    return '¡Solo te falta 1 corazón para tu premio!';
   }
-  return '¡Tarjeta completa! Muestra tu QR en Marobel Studio para reclamar tu premio.';
+  return '¡Tarjeta completa! Muestra tu QR para reclamar.';
 }
+
+const BoutiqueMonogramCrest: React.FC = () => (
+  <svg
+    viewBox="0 0 120 120"
+    className="pointer-events-none absolute -right-4 top-1/2 h-40 w-40 -translate-y-1/2 text-[#9E6B3B] opacity-[0.09]"
+    fill="none"
+    aria-hidden="true"
+  >
+    <circle cx="60" cy="60" r="52" stroke="currentColor" strokeWidth="1.2" />
+    <circle cx="60" cy="60" r="44" stroke="currentColor" strokeWidth="0.7" strokeDasharray="2 3" />
+    <path
+      d="M34 78V42L60 66L86 42V78"
+      stroke="currentColor"
+      strokeWidth="2.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M60 22C63 29 67 33 74 35C67 37 63 41 60 48C57 41 53 37 46 35C53 33 57 29 60 22Z"
+      fill="currentColor"
+    />
+  </svg>
+);
 
 export const LoyaltyWalletCard3D: React.FC<LoyaltyWalletCard3DProps> = ({ client, config }) => {
   const [isFlipped, setIsFlipped] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const shouldReduceMotion = useReducedMotion();
+
+  const tier = getLoyaltyTier(client.tarjetasCompletadas);
+  const memberCode = formatMemberNumber(client.memberNumber);
+  const rewardUnlocked = client.corazones >= 5;
 
   useEffect(() => {
     let active = true;
     const payload = `MAROBEL:${client.id}`;
     QRCode.toDataURL(payload, {
-      width: 240,
+      width: 220,
       margin: 1,
       color: {
         dark: '#5D3A1A',
-        light: '#F6F0E6',
+        light: '#00000000',
       },
       errorCorrectionLevel: 'M',
     })
@@ -63,7 +92,7 @@ export const LoyaltyWalletCard3D: React.FC<LoyaltyWalletCard3DProps> = ({ client
   return (
     <div className="w-full">
       <div
-        className="card-perspective w-full cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9E6B3B] rounded-3xl"
+        className="card-perspective w-full cursor-pointer select-none rounded-3xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9E6B3B]"
         onClick={toggleFlip}
         onKeyDown={handleKeyDown}
         role="button"
@@ -76,122 +105,149 @@ export const LoyaltyWalletCard3D: React.FC<LoyaltyWalletCard3DProps> = ({ client
         }
       >
         <motion.div
-          className="card-preserve-3d relative w-full min-h-[370px] sm:min-h-[385px]"
+          className="card-preserve-3d relative w-full h-[228px] sm:h-[252px]"
+          whileTap={shouldReduceMotion ? undefined : { scale: 0.985 }}
           animate={{ rotateY: isFlipped ? 180 : 0 }}
-          transition={{ type: 'spring', stiffness: 210, damping: 24, mass: 0.9 }}
+          transition={
+            shouldReduceMotion
+              ? { duration: 0.15 }
+              : { type: 'spring', stiffness: 260, damping: 26, mass: 0.75 }
+          }
         >
-          {/* FRENTE DE LA TARJETA (Nombre y Cédula) */}
-          <div className="card-backface-hidden absolute inset-0 flex flex-col justify-between overflow-hidden rounded-3xl border border-[#9E6B3B]/45 bg-gradient-to-br from-[#5D3A1A] via-[#4A2D14] to-[#2F1B0B] p-6 sm:p-7 text-[#F6F0E6] shadow-[0_20px_45px_-18px_rgba(93,58,26,0.55)]">
-            {/* Subtle warm metallic sheen */}
+          {/* FRENTE DE LA TARJETA VIP ESTILO MEMBRESÍA */}
+          <div className="card-backface-hidden card-face-front absolute inset-0 flex flex-col justify-between overflow-hidden rounded-3xl border border-[#9E6B3B]/70 bg-gradient-to-br from-[#F6F0E6] via-[#EFE5D6] to-[#E5D7C5] p-4 sm:p-5 text-[#5D3A1A] shadow-[0_20px_42px_-18px_rgba(93,58,26,0.28)]">
+            {/* Línea interior dorada de acabado boutique */}
             <div
-              className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-radial from-[#E3B8A8]/20 via-[#9E6B3B]/10 to-transparent blur-xl"
+              className="pointer-events-none absolute inset-2 rounded-[20px] border border-[#9E6B3B]/20"
               aria-hidden="true"
             />
-            <div
-              className="pointer-events-none absolute -bottom-20 -left-16 h-56 w-56 rounded-full bg-radial from-[#9E6B3B]/25 to-transparent blur-xl"
-              aria-hidden="true"
-            />
+            <BoutiqueMonogramCrest />
 
-            {/* Header de la Wallet Card */}
-            <div className="relative flex items-start justify-between gap-4">
-              <div>
-                <p className="text-[11px] font-medium tracking-[0.22em] text-[#E3B8A8] uppercase">
-                  Tarjeta de Fidelidad
-                </p>
-                <h2 className="mt-1 font-display text-2xl sm:text-3xl font-semibold tracking-wide text-[#F6F0E6]">
+            {/* Encabezado: Marca + SOCIA N.º 0001 */}
+            <div className="relative flex items-start justify-between gap-2.5">
+              <div className="min-w-0">
+                <p className="font-display text-lg sm:text-xl font-semibold tracking-wide text-[#5D3A1A] truncate leading-none">
                   {config.spaName}
-                </h2>
+                </p>
+                <p className="mt-1 text-[10px] font-semibold tracking-[0.16em] text-[#9E6B3B] uppercase tabular-nums">
+                  {memberCode}
+                </p>
               </div>
 
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[#E3B8A8]/30 bg-[#9E6B3B]/25 text-[#E3B8A8] shrink-0">
-                <Heart className="h-5 w-5 fill-[#E3B8A8]/80" aria-hidden="true" />
-              </div>
+              {tier.isVip ? (
+                <span className="badge-gold-sheen inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold tracking-wider text-[#F6F0E6] uppercase shadow-xs shrink-0">
+                  <Crown className="h-3 w-3" aria-hidden="true" />
+                  <span>Clienta VIP</span>
+                </span>
+              ) : (
+                <span className="text-[11px] font-semibold text-[#9E6B3B] whitespace-nowrap shrink-0">
+                  {tier.label}
+                </span>
+              )}
             </div>
 
-            {/* Datos principales en el frente: Nombre y Cédula */}
-            <div className="relative my-auto py-4">
-              <p className="text-xs font-medium text-[#E5D7C5]/75">Titular</p>
-              <p className="mt-1 font-display text-3xl sm:text-4xl font-semibold leading-tight text-[#F6F0E6] break-words">
+            {/* Centro: Nombre de la clienta + Cédula + Cumpleaños */}
+            <div className="relative my-auto py-1">
+              <p className="font-display text-2xl sm:text-[29px] font-semibold leading-tight text-[#5D3A1A] truncate">
                 {client.nombre}
               </p>
 
-              <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-[#E5D7C5]">
-                <div>
-                  <span className="block text-[11px] text-[#E5D7C5]/65">Cédula</span>
-                  <span className="font-semibold tracking-wide tabular-nums text-[#F6F0E6]">
-                    {client.cedula}
-                  </span>
-                </div>
-                <div>
-                  <span className="block text-[11px] text-[#E5D7C5]/65">Cumpleaños</span>
-                  <span className="font-medium text-[#F6F0E6]">{client.fechaNacimientoLabel}</span>
-                </div>
+              <div className="mt-1 flex items-center gap-2 text-xs text-[#5D3A1A]/80 truncate">
+                <span className="tabular-nums">
+                  C.C. <strong className="font-semibold text-[#5D3A1A]">{client.cedula}</strong>
+                </span>
+                <span aria-hidden="true" className="text-[#9E6B3B]">·</span>
+                <span className="truncate">{client.fechaNacimientoLabel}</span>
               </div>
             </div>
 
-            {/* Pie del frente */}
-            <div className="relative flex items-center justify-between gap-3 border-t border-[#F6F0E6]/15 pt-4 text-xs text-[#E5D7C5]">
-              <div className="flex items-center gap-2 tabular-nums">
-                <span>
-                  <strong className="font-semibold text-[#E3B8A8]">{client.corazones}/5</strong> corazones
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  <strong className="font-semibold text-[#F6F0E6]">{client.tarjetasCompletadas}</strong>{' '}
-                  {client.tarjetasCompletadas === 1 ? 'tarjeta completada' : 'tarjetas completadas'}
-                </span>
-              </div>
+            {/* Pie: Progreso / Premio desbloqueado + Girar */}
+            <div className="relative flex items-center justify-between gap-2 border-t border-[#9E6B3B]/20 pt-2.5 text-[11px] sm:text-xs">
+              {rewardUnlocked ? (
+                <motion.span
+                  animate={shouldReduceMotion ? undefined : { scale: [1, 1.03, 1] }}
+                  transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
+                  className="badge-gold-sheen inline-flex items-center gap-1 rounded-lg px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-[#F6F0E6] uppercase shadow-xs truncate"
+                >
+                  <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <span>Premio Desbloqueado</span>
+                </motion.span>
+              ) : (
+                <div className="flex items-center gap-2 tabular-nums text-[#5D3A1A]/85 truncate">
+                  <span>
+                    <strong className="font-semibold text-[#9E6B3B]">{client.corazones}/5</strong> corazones
+                  </span>
+                  <span aria-hidden="true" className="text-[#9E6B3B]">·</span>
+                  <span>
+                    <strong className="font-semibold text-[#5D3A1A]">{client.tarjetasCompletadas}</strong> compl.
+                  </span>
+                </div>
+              )}
 
-              <span className="inline-flex items-center gap-1.5 font-medium text-[#E3B8A8] whitespace-nowrap shrink-0">
-                <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Girar</span>
+              <span className="inline-flex items-center gap-1 font-semibold text-[#9E6B3B] whitespace-nowrap shrink-0">
+                <RotateCw className="h-3 w-3" aria-hidden="true" />
+                <span>Ver QR</span>
               </span>
             </div>
           </div>
 
-          {/* REVERSO DE LA TARJETA (5 Corazones, Progreso y Código QR) */}
-          <div
-            className="card-backface-hidden card-rotate-y-180 absolute inset-0 flex flex-col justify-between overflow-hidden rounded-3xl border border-[#9E6B3B]/45 bg-gradient-to-br from-[#F6F0E6] via-[#F3EAE0] to-[#E5D7C5] p-5 sm:p-6 text-[#5D3A1A] shadow-[0_20px_45px_-18px_rgba(93,58,26,0.3)]"
-          >
-            {/* Encabezado del reverso */}
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-[11px] font-semibold tracking-[0.18em] text-[#9E6B3B] uppercase">
-                  {config.spaName}
-                </p>
-                <p className="font-display text-xl font-semibold text-[#5D3A1A]">
-                  Tus 5 Corazones
-                </p>
-              </div>
-              <span className="text-sm font-semibold tabular-nums text-[#5D3A1A]">
-                {client.corazones} / 5
-              </span>
+          {/* REVERSO DE LA TARJETA (5 Corazones, Premio Desbloqueado y QR Espresso) */}
+          <div className="card-backface-hidden card-face-back absolute inset-0 flex flex-col justify-between overflow-hidden rounded-3xl border border-[#9E6B3B]/70 bg-gradient-to-br from-[#F6F0E6] via-[#EFE5D6] to-[#E5D7C5] p-3.5 sm:p-5 text-[#5D3A1A] shadow-[0_20px_42px_-18px_rgba(93,58,26,0.28)]">
+            <div
+              className="pointer-events-none absolute inset-2 rounded-[20px] border border-[#9E6B3B]/20"
+              aria-hidden="true"
+            />
+
+            {/* Encabezado reverso */}
+            <div className="relative flex items-center justify-between gap-2">
+              <p className="font-display text-base sm:text-lg font-semibold text-[#5D3A1A]">
+                Tus 5 Corazones
+              </p>
+
+              {rewardUnlocked ? (
+                <motion.span
+                  animate={shouldReduceMotion ? undefined : { scale: [1, 1.04, 1] }}
+                  transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
+                  className="badge-gold-sheen inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-bold tracking-wider text-[#F6F0E6] uppercase shadow-xs shrink-0"
+                >
+                  <Sparkles className="h-3 w-3" aria-hidden="true" />
+                  <span>Premio Desbloqueado</span>
+                </motion.span>
+              ) : (
+                <span className="text-xs font-semibold tabular-nums text-[#9E6B3B]">
+                  {client.corazones} / 5
+                </span>
+              )}
             </div>
 
-            {/* Pista de 5 corazones con animación */}
-            <div className="my-2 flex items-center justify-between gap-2 sm:gap-3 py-1">
+            {/* Pista de 5 corazones con transición suave */}
+            <div className="relative grid grid-cols-5 gap-1.5 sm:gap-2">
               {[1, 2, 3, 4, 5].map((slot) => {
                 const filled = slot <= client.corazones;
                 return (
                   <motion.div
                     key={slot}
                     initial={false}
-                    animate={{
-                      scale: filled ? [1, 1.16, 1] : 1,
-                    }}
-                    transition={{ duration: 0.4, ease: 'easeOut' }}
-                    className={`flex h-12 w-12 sm:h-14 sm:w-14 flex-1 items-center justify-center rounded-2xl border transition-colors ${
+                    animate={
+                      shouldReduceMotion
+                        ? undefined
+                        : {
+                            scale: filled ? [1, 1.15, 1] : 1,
+                          }
+                    }
+                    transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+                    className={`flex h-10 sm:h-11 items-center justify-center rounded-xl border transition-all duration-300 ${
                       filled
-                        ? 'border-[#9E6B3B]/60 bg-gradient-to-br from-[#E3B8A8] to-[#E3B8A8]/70 shadow-sm'
+                        ? 'border-[#9E6B3B]/75 bg-gradient-to-br from-[#E3B8A8] to-[#E3B8A8]/70 shadow-xs'
                         : 'border-dashed border-[#9E6B3B]/35 bg-[#F6F0E6]/70'
                     }`}
                     aria-label={`Espacio ${slot}: ${filled ? 'completado' : 'pendiente'}`}
                   >
                     <Heart
-                      className={`h-6 w-6 sm:h-7 sm:w-7 transition-all ${
+                      className={`h-4 w-4 sm:h-5 sm:w-5 transition-all duration-300 ${
                         filled
-                          ? 'fill-[#9E6B3B] text-[#5D3A1A] drop-shadow-xs'
-                          : 'text-[#9E6B3B]/35'
+                          ? 'fill-[#9E6B3B] text-[#5D3A1A] scale-105'
+                          : 'text-[#9E6B3B]/35 scale-95'
                       }`}
                       aria-hidden="true"
                     />
@@ -200,25 +256,20 @@ export const LoyaltyWalletCard3D: React.FC<LoyaltyWalletCard3DProps> = ({ client
               })}
             </div>
 
-            {/* Mensaje motivador y premio */}
-            <div className="rounded-2xl border border-[#9E6B3B]/20 bg-[#F6F0E6]/80 px-3.5 py-2.5 text-xs leading-snug text-[#1E1E1E]">
-              <p className="font-semibold text-[#5D3A1A] flex items-center gap-1.5">
-                {client.corazones === 5 ? (
-                  <Sparkles className="h-3.5 w-3.5 text-[#9E6B3B] shrink-0" aria-hidden="true" />
-                ) : (
-                  <Gift className="h-3.5 w-3.5 text-[#9E6B3B] shrink-0" aria-hidden="true" />
-                )}
-                <span>{getMotivationalMessage(client.corazones)}</span>
-              </p>
-              <p className="mt-1 text-[11px] text-[#5D3A1A]/80 line-clamp-2">
-                Premio 5 corazones: {config.reward5Hearts}
-              </p>
-            </div>
+            {/* Mensaje motivador */}
+            <p className="relative text-[11px] font-semibold text-[#5D3A1A] flex items-center gap-1.5 truncate">
+              {rewardUnlocked ? (
+                <Sparkles className="h-3.5 w-3.5 text-[#9E6B3B] shrink-0" aria-hidden="true" />
+              ) : (
+                <Gift className="h-3.5 w-3.5 text-[#9E6B3B] shrink-0" aria-hidden="true" />
+              )}
+              <span className="truncate">{getMotivationalMessage(client.corazones)}</span>
+            </p>
 
-            {/* Código QR personal + Botón volver */}
-            <div className="mt-2 flex items-center justify-between gap-4 border-t border-[#5D3A1A]/15 pt-3">
-              <div className="flex items-center gap-3">
-                <div className="h-[74px] w-[74px] rounded-xl border border-[#9E6B3B]/30 bg-[#F6F0E6] p-1 shadow-xs shrink-0 flex items-center justify-center">
+            {/* QR estilizado en espresso (#5D3A1A) sobre crema + Datos + Botón frente */}
+            <div className="relative flex items-center justify-between gap-2.5 border-t border-[#9E6B3B]/20 pt-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="h-14 w-14 rounded-xl border border-[#9E6B3B]/55 bg-[#F6F0E6] p-1 shadow-xs shrink-0 flex items-center justify-center">
                   {qrDataUrl ? (
                     <img
                       src={qrDataUrl}
@@ -231,14 +282,17 @@ export const LoyaltyWalletCard3D: React.FC<LoyaltyWalletCard3DProps> = ({ client
                   )}
                 </div>
                 <div className="min-w-0">
-                  <p className="text-[11px] font-semibold text-[#5D3A1A]">Tu código QR único</p>
-                  <p className="text-[11px] text-[#5D3A1A]/75 tabular-nums">{client.id}</p>
-                  <p className="mt-0.5 text-[10px] text-[#9E6B3B]">Muéstralo en recepción</p>
+                  <p className="text-[11px] font-semibold text-[#5D3A1A] tabular-nums truncate">
+                    {memberCode} · {client.id}
+                  </p>
+                  <p className="text-[10px] text-[#5D3A1A]/80 truncate">
+                    Premio: {config.reward5Hearts}
+                  </p>
                 </div>
               </div>
 
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#5D3A1A] whitespace-nowrap shrink-0">
-                <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-semibold text-[#9E6B3B] whitespace-nowrap shrink-0">
+                <RotateCw className="h-3 w-3" aria-hidden="true" />
                 <span>Frente</span>
               </span>
             </div>

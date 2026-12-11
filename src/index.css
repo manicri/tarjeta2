@@ -20,18 +20,21 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  h1, h2, .font-display {
+  h1, h2, h3, .font-display {
     font-family: var(--font-display);
   }
 }
 
 /* 3D Wallet Card Utilities */
 .card-perspective {
-  perspective: 1400px;
+  perspective: 1200px;
+  -webkit-perspective: 1200px;
 }
 
 .card-preserve-3d {
   transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+  will-change: transform;
 }
 
 .card-backface-hidden {
@@ -39,8 +42,41 @@
   -webkit-backface-visibility: hidden;
 }
 
-.card-rotate-y-180 {
-  transform: rotateY(180deg);
+.card-face-front {
+  transform: rotateY(0deg) translateZ(1px);
+}
+
+.card-face-back {
+  transform: rotateY(180deg) translateZ(1px);
+}
+
+/* Boutique gold badge subtle sheen */
+@keyframes boutique-sheen {
+  0% {
+    background-position: -150% 0;
+  }
+  100% {
+    background-position: 250% 0;
+  }
+}
+
+.badge-gold-sheen {
+  background-image: linear-gradient(
+    110deg,
+    #9E6B3B 0%,
+    #B8844E 35%,
+    #E5C28E 50%,
+    #B8844E 65%,
+    #9E6B3B 100%
+  );
+  background-size: 220% 100%;
+  animation: boutique-sheen 3.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .badge-gold-sheen {
+    animation: none;
+  }
 }
 
 .pb-safe {

@@ -1,22 +1,36 @@
 import confetti from 'canvas-confetti';
 import {
-  ArrowLeft,
   Cake,
   Calendar,
   CheckCircle2,
+  Crown,
+  Download,
   Gift,
   Heart,
+  LogOut,
+  MessageCircle,
   Search,
+  Share,
+  Smartphone,
   Sparkles,
   UserPlus,
+  X,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 import type { ClientCardData, SpaConfigPublic } from '../types';
+import {
+  buildClientClaimWhatsAppUrl,
+  formatMemberNumber,
+  getLoyaltyTier,
+} from '../utils/loyalty';
 import { LoyaltyWalletCard3D } from './LoyaltyWalletCard3D';
 
 interface ClientPortalProps {
   config: SpaConfigPublic;
 }
+
+const LOOKUP_STORAGE_KEY = 'marobel_lookup_id';
 
 const MONTHS_ES = [
   { value: 1, label: 'Enero' },
@@ -58,6 +72,31 @@ function fireSpaConfetti(): void {
   });
 }
 
+function saveLookupId(id: string): void {
+  try {
+    window.localStorage.setItem(LOOKUP_STORAGE_KEY, id);
+  } catch {
+    // Ignore storage restriction errors
+  }
+}
+
+function readLookupId(): string | null {
+  try {
+    const val = window.localStorage.getItem(LOOKUP_STORAGE_KEY);
+    return val && /^[A-Za-z0-9_-]{4,40}$/.test(val) ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearLookupId(): void {
+  try {
+    window.localStorage.removeItem(LOOKUP_STORAGE_KEY);
+  } catch {
+    // Ignore storage restriction errors
+  }
+}
+
 export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
   const [queryInput, setQueryInput] = useState('');
   const [searching, setSearching] = useState(false);
@@ -65,6 +104,11 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [showRegister, setShowRegister] = useState(false);
   const [client, setClient] = useState<ClientCardData | null>(null);
+
+  // Discrete PWA install banner state
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const [pwaBannerDismissed, setPwaBannerDismissed] = useState(false);
+  const [showIOSGuide, setShowIOSGuide] = useState(false);
 
   // Registration form fields
   const [regNombre, setRegNombre] = useState('');
@@ -87,24 +131,43 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
     }
   }, []);
 
-  // Restore saved client card session on mount (server HttpOnly cookie, zero localStorage)
+  // Auto-login: restore via server HttpOnly cookie or saved lookup ID
   useEffect(() => {
     let active = true;
-    fetch('/api/clients/session', { credentials: 'include' })
-      .then((res) => (res.ok ? res.json() : { client: null }))
-      .then((data: { client?: ClientCardData | null }) => {
-        if (!active) return;
-        if (data.client) {
-          setClient(data.client);
-          triggerCelebrationIfNeeded(data.client);
+    const restore = async () => {
+      try {
+        const res = await fetch('/api/clients/session', { credentials: 'include' });
+        if (res.ok) {
+          const data = (await res.json()) as { client?: ClientCardData | null };
+          if (active && data.client) {
+            saveLookupId(data.client.id);
+            setClient(data.client);
+            triggerCelebrationIfNeeded(data.client);
+            return;
+          }
         }
-      })
-      .catch(() => {
-        // Ignore network failure and show lookup form
-      })
-      .finally(() => {
+        const savedId = readLookupId();
+        if (savedId) {
+          const fallbackRes = await fetch(`/api/clients/${encodeURIComponent(savedId)}`);
+          if (fallbackRes.ok) {
+            const data = (await fallbackRes.json()) as { client?: ClientCardData };
+            if (active && data.client) {
+              setClient(data.client);
+              triggerCelebrationIfNeeded(data.client);
+              return;
+            }
+          } else if (fallbackRes.status === 404) {
+            clearLookupId();
+          }
+        }
+      } catch {
+        // Ignore network errors on startup and fall back to lookup form
+      } finally {
         if (active) setRestoringSession(false);
-      });
+      }
+    };
+
+    void restore();
     return () => {
       active = false;
     };
@@ -156,7 +219,6 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
       const data = (await res.json()) as { client?: ClientCardData; error?: string };
       if (!res.ok || !data.client) {
         setLookupError(data.error || 'No encontramos una tarjeta con ese número.');
-        // Pre-fill registration helper based on input length
         const digits = q.replace(/[^0-9]/g, '');
         if (digits.length >= 10) {
           setRegCelular(digits);
@@ -167,6 +229,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
         }
         return;
       }
+      saveLookupId(data.client.id);
       setClient(data.client);
       setShowRegister(false);
       triggerCelebrationIfNeeded(data.client);
@@ -201,6 +264,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
         setRegError(data.error || 'Revisa tus datos e intenta nuevamente.');
         return;
       }
+      saveLookupId(data.client.id);
       setClient(data.client);
       setShowRegister(false);
       triggerCelebrationIfNeeded(data.client);
@@ -212,6 +276,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
   };
 
   const handleResetView = async () => {
+    clearLookupId();
     setClient(null);
     setLookupError(null);
     setQueryInput('');
@@ -226,7 +291,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
   if (restoringSession) {
     return (
       <div className="mx-auto flex min-h-[55vh] w-full max-w-md items-center justify-center px-4">
-        <div className="w-full rounded-3xl border border-[#9E6B3B]/20 bg-white/60 p-8 text-center">
+        <div className="w-full rounded-3xl border border-[#9E6B3B]/25 bg-white/65 p-8 text-center">
           <Heart className="mx-auto h-7 w-7 animate-pulse text-[#9E6B3B] fill-[#E3B8A8]" aria-hidden="true" />
           <p className="mt-3 text-sm font-medium text-[#5D3A1A]">Cargando tu tarjeta...</p>
         </div>
@@ -236,31 +301,43 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
 
   // Active Client Card View
   if (client) {
+    const tier = getLoyaltyTier(client.tarjetasCompletadas);
+    const hasClaimableBenefit = client.corazones >= 5 || client.birthdayGiftAvailable;
+    const claimWhatsAppUrl = buildClientClaimWhatsAppUrl(client, config);
+
     return (
       <div className="mx-auto w-full max-w-5xl px-4 pb-12 pt-5 sm:px-6 lg:pt-8">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        {/* Top utility bar: Tier info + Discrete switch account button */}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 text-xs text-[#5D3A1A]/80 min-w-0">
+            <span className="font-semibold text-[#9E6B3B] tabular-nums whitespace-nowrap">
+              {formatMemberNumber(client.memberNumber)}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="inline-flex items-center gap-1 font-medium text-[#5D3A1A] truncate">
+              {tier.isVip && <Crown className="h-3.5 w-3.5 text-[#9E6B3B] shrink-0" aria-hidden="true" />}
+              <span>{tier.label}</span>
+            </span>
+          </div>
+
           <button
             type="button"
             onClick={handleResetView}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-[#5D3A1A] transition hover:bg-[#E5D7C5]/70 whitespace-nowrap shrink-0"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-[#5D3A1A]/80 transition hover:bg-[#E5D7C5]/75 hover:text-[#5D3A1A] whitespace-nowrap shrink-0"
           >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Consultar otra tarjeta</span>
+            <LogOut className="h-3.5 w-3.5 text-[#9E6B3B]" aria-hidden="true" />
+            <span>Cambiar cuenta / Salir</span>
           </button>
-
-          <p className="text-xs font-medium text-[#5D3A1A]/75">
-            Toca tu tarjeta para girarla y ver tu QR
-          </p>
         </div>
 
         <div className="grid grid-cols-1 gap-7 lg:grid-cols-12 lg:items-start">
-          {/* Columna Izquierda: Tarjeta 3D + Banner de Cumpleaños */}
-          <div className="space-y-5 lg:col-span-6">
+          {/* Columna Izquierda: Tarjeta VIP 3D + Beneficios + WhatsApp + Banner PWA */}
+          <div className="space-y-4 lg:col-span-6">
             {client.isBirthdayMonth && (
               <div
-                className={`rounded-3xl border p-5 transition ${
+                className={`rounded-3xl border p-4 sm:p-5 transition ${
                   client.birthdayGiftAvailable
-                    ? 'border-[#9E6B3B]/45 bg-gradient-to-br from-[#E3B8A8]/55 via-[#E3B8A8]/30 to-[#F6F0E6] shadow-sm'
+                    ? 'border-[#9E6B3B]/50 bg-gradient-to-br from-[#E3B8A8]/45 via-[#F6F0E6] to-[#E5D7C5]/60 shadow-sm'
                     : 'border-[#5D3A1A]/15 bg-[#E5D7C5]/60'
                 }`}
               >
@@ -278,16 +355,16 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
                       <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
                     )}
                   </div>
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     {client.birthdayGiftAvailable ? (
                       <>
                         <p className="font-display text-xl font-semibold leading-snug text-[#5D3A1A]">
                           ¡Feliz Cumpleaños, {client.nombre}!
                         </p>
-                        <p className="mt-1 text-sm text-[#1E1E1E]">
-                          Tienes un regalo especial esperando por ti en el spa:
+                        <p className="mt-1 text-xs sm:text-sm text-[#1E1E1E]">
+                          Tu regalo especial de este mes:
                         </p>
-                        <p className="mt-1.5 text-sm font-semibold text-[#5D3A1A]">
+                        <p className="mt-1 text-sm font-semibold text-[#5D3A1A]">
                           {config.rewardBirthday}
                         </p>
                       </>
@@ -308,22 +385,99 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
 
             <LoyaltyWalletCard3D client={client} config={config} />
 
-            {client.corazones === 5 && (
-              <div className="rounded-2xl border border-[#9E6B3B]/40 bg-[#E3B8A8]/35 px-4 py-3.5 text-sm text-[#5D3A1A] flex items-center gap-3">
-                <Sparkles className="h-5 w-5 text-[#9E6B3B] shrink-0" aria-hidden="true" />
-                <div>
-                  <p className="font-semibold">¡Completaste tus 5 corazones!</p>
-                  <p className="text-xs text-[#1E1E1E]/85 mt-0.5">
-                    Presenta el código QR del reverso en recepción para disfrutar: {config.reward5Hearts}
-                  </p>
+            <p className="text-center text-xs text-[#5D3A1A]/70">
+              Toca tu tarjeta para girarla y mostrar tu código QR en recepción
+            </p>
+
+            {/* Premio 5 Corazones Desbloqueado */}
+            {client.corazones >= 5 && (
+              <div className="rounded-3xl border border-[#9E6B3B]/55 bg-gradient-to-br from-[#F6F0E6] to-[#E5D7C5]/80 p-4 sm:p-5 text-sm text-[#5D3A1A] shadow-xs">
+                <div className="flex items-start gap-3">
+                  <div className="badge-gold-sheen flex h-10 w-10 items-center justify-center rounded-2xl text-[#F6F0E6] shrink-0">
+                    <Sparkles className="h-5 w-5" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold tracking-[0.14em] text-[#9E6B3B] uppercase">
+                      Premio Desbloqueado
+                    </p>
+                    <p className="font-display text-xl font-semibold text-[#5D3A1A] leading-snug">
+                      ¡Completaste tus 5 corazones!
+                    </p>
+                    <p className="mt-1 text-xs sm:text-sm text-[#1E1E1E]/85">
+                      Disfruta tu recompensa: <strong className="font-semibold text-[#5D3A1A]">{config.reward5Hearts}</strong>
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Botón directo de WhatsApp cuando tiene 5/5 corazones o regalo de cumpleaños */}
+            {hasClaimableBenefit && (
+              <a
+                href={claimWhatsAppUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-[#5D3A1A] px-5 py-3 text-sm font-semibold text-[#F6F0E6] shadow-sm transition hover:bg-[#1E1E1E] active:scale-[0.99]"
+              >
+                <MessageCircle className="h-4 w-4 text-[#E3B8A8]" aria-hidden="true" />
+                <span>Reclamar y agendar por WhatsApp</span>
+              </a>
+            )}
+
+            {/* Banner discreto de instalación PWA */}
+            {!isInstalled && !pwaBannerDismissed && (
+              <div className="rounded-2xl border border-[#9E6B3B]/25 bg-white/60 px-4 py-3 text-xs text-[#5D3A1A]">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Smartphone className="h-4 w-4 text-[#9E6B3B] shrink-0" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <p className="font-semibold text-[#5D3A1A]">Guarda tu tarjeta en tu celular</p>
+                      <p className="text-[11px] text-[#5D3A1A]/75 truncate">
+                        {isIOS
+                          ? 'En Safari toca Compartir y elige "Agregar a inicio".'
+                          : isInstallable
+                            ? 'Instálala como app para abrir tu QR en un toque.'
+                            : 'Desde el menú de tu navegador elige "Agregar a pantalla de inicio".'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    {isInstallable ? (
+                      <button
+                        type="button"
+                        onClick={() => void install()}
+                        className="inline-flex min-h-[36px] items-center gap-1 rounded-xl bg-[#E5D7C5] px-3 text-[11px] font-semibold text-[#5D3A1A] hover:bg-[#E3B8A8]/70 whitespace-nowrap"
+                      >
+                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Guardar</span>
+                      </button>
+                    ) : isIOS ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowIOSGuide(true)}
+                        className="inline-flex min-h-[36px] items-center gap-1 rounded-xl bg-[#E5D7C5] px-3 text-[11px] font-semibold text-[#5D3A1A] hover:bg-[#E3B8A8]/70 whitespace-nowrap"
+                      >
+                        <span>Cómo</span>
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => setPwaBannerDismissed(true)}
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[#5D3A1A]/60 hover:bg-[#E5D7C5]/60"
+                      aria-label="Ocultar aviso de instalación"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
           </div>
 
-          {/* Columna Derecha: Historial de Visitas */}
-          <div className="space-y-6 lg:col-span-6">
-            <section className="rounded-3xl border border-[#5D3A1A]/12 bg-white/60 p-5 sm:p-6">
+          {/* Columna Derecha: Historial de Visitas + Resumen de Beneficios */}
+          <div className="space-y-5 lg:col-span-6">
+            <section className="rounded-3xl border border-[#9E6B3B]/20 bg-white/65 p-5 sm:p-6">
               <div className="flex items-center justify-between gap-3">
                 <h3 className="font-display text-2xl font-semibold text-[#5D3A1A]">
                   Historial de Visitas
@@ -373,6 +527,53 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
             </section>
           </div>
         </div>
+
+        {/* Guía rápida iOS */}
+        {showIOSGuide && (
+          <div
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1E1E1E]/50 backdrop-blur-sm p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="client-ios-install-title"
+          >
+            <div className="w-full max-w-sm rounded-3xl border border-[#9E6B3B]/25 bg-[#F6F0E6] p-6 shadow-2xl">
+              <div className="flex items-start justify-between gap-4">
+                <h3 id="client-ios-install-title" className="font-display text-2xl font-semibold text-[#5D3A1A]">
+                  Guardar tarjeta en iPhone
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowIOSGuide(false)}
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[#5D3A1A]/70 hover:bg-[#E5D7C5]"
+                  aria-label="Cerrar guía"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <ol className="mt-4 space-y-3 text-sm leading-relaxed text-[#1E1E1E]">
+                <li className="flex items-start gap-2.5">
+                  <span className="font-semibold text-[#9E6B3B]">1.</span>
+                  <span>
+                    Toca <strong className="inline-flex items-center gap-1 font-semibold text-[#5D3A1A]">Compartir <Share className="inline h-3.5 w-3.5" /></strong> en Safari.
+                  </span>
+                </li>
+                <li className="flex items-start gap-2.5">
+                  <span className="font-semibold text-[#9E6B3B]">2.</span>
+                  <span>
+                    Elige <strong className="font-semibold text-[#5D3A1A]">Agregar a inicio</strong> para abrir tu tarjeta directo como app.
+                  </span>
+                </li>
+              </ol>
+              <button
+                type="button"
+                onClick={() => setShowIOSGuide(false)}
+                className="mt-5 w-full min-h-[44px] rounded-xl bg-[#5D3A1A] text-sm font-semibold text-[#F6F0E6]"
+              >
+                Entendido
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -390,217 +591,217 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
       </div>
 
       {/* Tarjeta de Consulta / Auto-Registro */}
-      <div className="rounded-3xl border border-[#9E6B3B]/25 bg-white/75 p-6 sm:p-8 shadow-[0_18px_40px_-24px_rgba(93,58,26,0.35)]">
+      <div className="rounded-3xl border border-[#9E6B3B]/30 bg-white/80 p-6 sm:p-8 shadow-[0_20px_44px_-24px_rgba(93,58,26,0.3)]">
         {!showRegister ? (
           <>
             <h2 className="font-display text-3xl font-semibold text-[#5D3A1A]">
               Consulta tu tarjeta
             </h2>
             <p className="mt-1 text-sm text-[#5D3A1A]/80">
-              Ingresa tu celular o cédula.
+              Ingresa tu celular o cédula para abrir tu membresía.
             </p>
 
-                <form onSubmit={handleLookup} className="mt-5 space-y-4">
-                  <div>
-                    <label htmlFor="client-lookup-input" className="block text-xs font-semibold text-[#5D3A1A] mb-1.5">
-                      Celular o Cédula
-                    </label>
-                    <div className="relative">
-                      <Search
-                        className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9E6B3B]"
-                        aria-hidden="true"
-                      />
-                      <input
-                        id="client-lookup-input"
-                        type="text"
-                        inputMode="text"
-                        value={queryInput}
-                        onChange={(e) => setQueryInput(e.target.value)}
-                        placeholder="Ej. 3001234567 o 1020304050"
-                        className="min-h-[48px] w-full rounded-2xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/65 pl-10 pr-4 text-base text-[#1E1E1E] placeholder:text-[#5D3A1A]/45 focus:border-[#5D3A1A] focus:bg-white focus:outline-none"
-                      />
-                    </div>
-                  </div>
+            <form onSubmit={handleLookup} className="mt-5 space-y-4">
+              <div>
+                <label htmlFor="client-lookup-input" className="block text-xs font-semibold text-[#5D3A1A] mb-1.5">
+                  Celular o Cédula
+                </label>
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9E6B3B]"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="client-lookup-input"
+                    type="text"
+                    inputMode="text"
+                    value={queryInput}
+                    onChange={(e) => setQueryInput(e.target.value)}
+                    placeholder="Ej. 3001234567 o 1020304050"
+                    className="min-h-[48px] w-full rounded-2xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/65 pl-10 pr-4 text-base text-[#1E1E1E] placeholder:text-[#5D3A1A]/45 focus:border-[#5D3A1A] focus:bg-white focus:outline-none"
+                  />
+                </div>
+              </div>
 
-                  {lookupError && (
-                    <div className="rounded-2xl border border-[#9E6B3B]/35 bg-[#E3B8A8]/30 px-4 py-3 text-sm text-[#5D3A1A]">
-                      <p>{lookupError}</p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowRegister(true);
-                          setRegError(null);
-                        }}
-                        className="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-[#5D3A1A] underline underline-offset-4 hover:text-[#9E6B3B]"
-                      >
-                        <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>¿Es tu primera vez? Crea tu tarjeta aquí</span>
-                      </button>
-                    </div>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={searching}
-                    className="min-h-[48px] w-full rounded-2xl bg-[#5D3A1A] px-5 text-sm font-semibold text-[#F6F0E6] shadow-sm transition hover:bg-[#1E1E1E] disabled:opacity-60 active:scale-[0.99]"
-                  >
-                    {searching ? 'Buscando tarjeta...' : 'Ver mi tarjeta'}
-                  </button>
-                </form>
-
-                <div className="mt-6 border-t border-[#5D3A1A]/10 pt-5 flex items-center justify-between gap-3">
-                  <span className="text-xs text-[#5D3A1A]/80">¿Aún no tienes tarjeta digital?</span>
+              {lookupError && (
+                <div className="rounded-2xl border border-[#9E6B3B]/35 bg-[#E3B8A8]/30 px-4 py-3 text-sm text-[#5D3A1A]">
+                  <p>{lookupError}</p>
                   <button
                     type="button"
                     onClick={() => {
                       setShowRegister(true);
                       setRegError(null);
                     }}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#E5D7C5] px-3.5 text-xs font-semibold text-[#5D3A1A] transition hover:bg-[#E3B8A8]/65 whitespace-nowrap shrink-0"
+                    className="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-[#5D3A1A] underline underline-offset-4 hover:text-[#9E6B3B]"
                   >
                     <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Registrarme</span>
+                    <span>¿Es tu primera vez? Crea tu tarjeta aquí</span>
                   </button>
                 </div>
-              </>
-            ) : (
-              <>
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <h2 className="font-display text-3xl font-semibold text-[#5D3A1A]">
-                      Crear mi tarjeta
-                    </h2>
-                    <p className="mt-1 text-xs text-[#5D3A1A]/75">
-                      Sin contraseñas. Solo tus datos para identificarte en el spa.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowRegister(false)}
-                    className="min-h-[40px] rounded-xl px-3 text-xs font-semibold text-[#5D3A1A] hover:bg-[#E5D7C5]"
-                  >
-                    Volver
-                  </button>
-                </div>
+              )}
 
-                <form onSubmit={handleRegister} className="mt-5 space-y-4">
+              <button
+                type="submit"
+                disabled={searching}
+                className="min-h-[48px] w-full rounded-2xl bg-[#5D3A1A] px-5 text-sm font-semibold text-[#F6F0E6] shadow-sm transition hover:bg-[#1E1E1E] disabled:opacity-60 active:scale-[0.99]"
+              >
+                {searching ? 'Buscando tarjeta...' : 'Ver mi tarjeta'}
+              </button>
+            </form>
+
+            <div className="mt-6 border-t border-[#5D3A1A]/10 pt-5 flex items-center justify-between gap-3">
+              <span className="text-xs text-[#5D3A1A]/80">¿Aún no tienes tarjeta digital?</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowRegister(true);
+                  setRegError(null);
+                }}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#E5D7C5] px-3.5 text-xs font-semibold text-[#5D3A1A] transition hover:bg-[#E3B8A8]/65 whitespace-nowrap shrink-0"
+              >
+                <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Registrarme</span>
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-3xl font-semibold text-[#5D3A1A]">
+                  Crear mi tarjeta
+                </h2>
+                <p className="mt-1 text-xs text-[#5D3A1A]/75">
+                  Sin contraseñas. Solo tus datos para identificarte en el spa.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowRegister(false)}
+                className="min-h-[40px] rounded-xl px-3 text-xs font-semibold text-[#5D3A1A] hover:bg-[#E5D7C5]"
+              >
+                Volver
+              </button>
+            </div>
+
+            <form onSubmit={handleRegister} className="mt-5 space-y-4">
+              <div>
+                <label htmlFor="reg-nombre" className="block text-xs font-semibold text-[#5D3A1A] mb-1">
+                  Nombre completo
+                </label>
+                <input
+                  id="reg-nombre"
+                  type="text"
+                  required
+                  value={regNombre}
+                  onChange={(e) => setRegNombre(e.target.value)}
+                  placeholder="Ej. Laura Gómez"
+                  className="min-h-[46px] w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 px-3.5 text-sm text-[#1E1E1E] focus:border-[#5D3A1A] focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="reg-cedula" className="block text-xs font-semibold text-[#5D3A1A] mb-1">
+                    Cédula / Documento
+                  </label>
+                  <input
+                    id="reg-cedula"
+                    type="text"
+                    required
+                    value={regCedula}
+                    onChange={(e) => setRegCedula(e.target.value)}
+                    placeholder="Ej. 1020304050"
+                    className="min-h-[46px] w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 px-3.5 text-sm text-[#1E1E1E] tabular-nums focus:border-[#5D3A1A] focus:bg-white focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="reg-celular" className="block text-xs font-semibold text-[#5D3A1A] mb-1">
+                    Número de celular
+                  </label>
+                  <input
+                    id="reg-celular"
+                    type="tel"
+                    required
+                    value={regCelular}
+                    onChange={(e) => setRegCelular(e.target.value)}
+                    placeholder="Ej. 3001234567"
+                    className="min-h-[46px] w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 px-3.5 text-sm text-[#1E1E1E] tabular-nums focus:border-[#5D3A1A] focus:bg-white focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-[#5D3A1A] mb-1.5">
+                  <Calendar className="h-3.5 w-3.5 text-[#9E6B3B]" aria-hidden="true" />
+                  <span>Fecha de cumpleaños (para tu regalo anual)</span>
+                </label>
+                <div className="grid grid-cols-3 gap-2">
                   <div>
-                    <label htmlFor="reg-nombre" className="block text-xs font-semibold text-[#5D3A1A] mb-1">
-                      Nombre completo
-                    </label>
+                    <label htmlFor="reg-day" className="sr-only">Día</label>
+                    <select
+                      id="reg-day"
+                      value={regDay}
+                      onChange={(e) => setRegDay(e.target.value)}
+                      className="min-h-[46px] w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 px-2.5 text-sm text-[#1E1E1E] focus:border-[#5D3A1A] focus:outline-none"
+                    >
+                      {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                        <option key={d} value={d}>
+                          Día {d}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="reg-month" className="sr-only">Mes</label>
+                    <select
+                      id="reg-month"
+                      value={regMonth}
+                      onChange={(e) => setRegMonth(e.target.value)}
+                      className="min-h-[46px] w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 px-2.5 text-sm text-[#1E1E1E] focus:border-[#5D3A1A] focus:outline-none"
+                    >
+                      {MONTHS_ES.map((m) => (
+                        <option key={m.value} value={m.value}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="reg-year" className="sr-only">Año opcional</label>
                     <input
-                      id="reg-nombre"
-                      type="text"
-                      required
-                      value={regNombre}
-                      onChange={(e) => setRegNombre(e.target.value)}
-                      placeholder="Ej. Laura Gómez"
-                      className="min-h-[46px] w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 px-3.5 text-sm text-[#1E1E1E] focus:border-[#5D3A1A] focus:bg-white focus:outline-none"
+                      id="reg-year"
+                      type="number"
+                      min={1920}
+                      max={new Date().getFullYear()}
+                      value={regYear}
+                      onChange={(e) => setRegYear(e.target.value)}
+                      placeholder="Año (opc.)"
+                      className="min-h-[46px] w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 px-2.5 text-sm text-[#1E1E1E] tabular-nums focus:border-[#5D3A1A] focus:outline-none"
                     />
                   </div>
+                </div>
+                <p className="mt-1.5 text-[11px] text-[#5D3A1A]/75">
+                  Por seguridad, una vez guardada tu fecha de cumpleaños solo puede editarla el equipo del spa.
+                </p>
+              </div>
 
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <label htmlFor="reg-cedula" className="block text-xs font-semibold text-[#5D3A1A] mb-1">
-                        Cédula / Documento
-                      </label>
-                      <input
-                        id="reg-cedula"
-                        type="text"
-                        required
-                        value={regCedula}
-                        onChange={(e) => setRegCedula(e.target.value)}
-                        placeholder="Ej. 1020304050"
-                        className="min-h-[46px] w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 px-3.5 text-sm text-[#1E1E1E] tabular-nums focus:border-[#5D3A1A] focus:bg-white focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="reg-celular" className="block text-xs font-semibold text-[#5D3A1A] mb-1">
-                        Número de celular
-                      </label>
-                      <input
-                        id="reg-celular"
-                        type="tel"
-                        required
-                        value={regCelular}
-                        onChange={(e) => setRegCelular(e.target.value)}
-                        placeholder="Ej. 3001234567"
-                        className="min-h-[46px] w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 px-3.5 text-sm text-[#1E1E1E] tabular-nums focus:border-[#5D3A1A] focus:bg-white focus:outline-none"
-                      />
-                    </div>
-                  </div>
+              {regError && (
+                <div className="rounded-xl border border-red-800/20 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-900">
+                  {regError}
+                </div>
+              )}
 
-                  <div>
-                    <label className="flex items-center gap-1.5 text-xs font-semibold text-[#5D3A1A] mb-1.5">
-                      <Calendar className="h-3.5 w-3.5 text-[#9E6B3B]" aria-hidden="true" />
-                      <span>Fecha de cumpleaños (para tu regalo anual)</span>
-                    </label>
-                    <div className="grid grid-cols-3 gap-2">
-                      <div>
-                        <label htmlFor="reg-day" className="sr-only">Día</label>
-                        <select
-                          id="reg-day"
-                          value={regDay}
-                          onChange={(e) => setRegDay(e.target.value)}
-                          className="min-h-[46px] w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 px-2.5 text-sm text-[#1E1E1E] focus:border-[#5D3A1A] focus:outline-none"
-                        >
-                          {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
-                            <option key={d} value={d}>
-                              Día {d}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label htmlFor="reg-month" className="sr-only">Mes</label>
-                        <select
-                          id="reg-month"
-                          value={regMonth}
-                          onChange={(e) => setRegMonth(e.target.value)}
-                          className="min-h-[46px] w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 px-2.5 text-sm text-[#1E1E1E] focus:border-[#5D3A1A] focus:outline-none"
-                        >
-                          {MONTHS_ES.map((m) => (
-                            <option key={m.value} value={m.value}>
-                              {m.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label htmlFor="reg-year" className="sr-only">Año opcional</label>
-                        <input
-                          id="reg-year"
-                          type="number"
-                          min={1920}
-                          max={new Date().getFullYear()}
-                          value={regYear}
-                          onChange={(e) => setRegYear(e.target.value)}
-                          placeholder="Año (opc.)"
-                          className="min-h-[46px] w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 px-2.5 text-sm text-[#1E1E1E] tabular-nums focus:border-[#5D3A1A] focus:outline-none"
-                        />
-                      </div>
-                    </div>
-                    <p className="mt-1.5 text-[11px] text-[#5D3A1A]/75">
-                      Por seguridad, una vez guardada tu fecha de cumpleaños solo puede editarla el equipo del spa.
-                    </p>
-                  </div>
-
-                  {regError && (
-                    <div className="rounded-xl border border-red-800/20 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-900">
-                      {regError}
-                    </div>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={regSubmitting}
-                    className="min-h-[48px] w-full rounded-2xl bg-[#9E6B3B] px-5 text-sm font-semibold text-[#F6F0E6] shadow-sm transition hover:bg-[#5D3A1A] disabled:opacity-60 active:scale-[0.99]"
-                  >
-                    {regSubmitting ? 'Creando tu tarjeta...' : 'Activar mi tarjeta'}
-                  </button>
-                </form>
-              </>
-            )}
+              <button
+                type="submit"
+                disabled={regSubmitting}
+                className="min-h-[48px] w-full rounded-2xl bg-[#9E6B3B] px-5 text-sm font-semibold text-[#F6F0E6] shadow-sm transition hover:bg-[#5D3A1A] disabled:opacity-60 active:scale-[0.99]"
+              >
+                {regSubmitting ? 'Creando tu tarjeta...' : 'Activar mi tarjeta'}
+              </button>
+            </form>
+          </>
+        )}
       </div>
     </div>
   );

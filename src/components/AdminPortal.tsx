@@ -1,8 +1,9 @@
 import {
-  ArrowLeft,
   Cake,
   Check,
   ClipboardList,
+  Clock,
+  Crown,
   Edit3,
   Gift,
   Heart,
@@ -19,14 +20,22 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
   AdminAuthStatus,
+  AdminDashboardStats,
   AuditEntry,
   BirthdayClientRecord,
   ClientAdminRecord,
   SpaConfigPublic,
 } from '../types';
+import {
+  buildAdminClientWhatsAppUrl,
+  daysSinceDate,
+  formatMemberNumber,
+  getLoyaltyTier,
+  type AdminWhatsAppTemplate,
+} from '../utils/loyalty';
 import { QrScannerModal } from './QrScannerModal';
 
 interface AdminPortalProps {
@@ -36,6 +45,7 @@ interface AdminPortalProps {
 }
 
 type AdminTab = 'clientes' | 'cumpleanos' | 'auditoria' | 'ajustes';
+type ClientListFilter = 'todas' | 'premio_listo' | 'te_extranamos';
 
 const MONTHS_ES = [
   { value: 1, label: 'Enero' },
@@ -65,21 +75,12 @@ function formatDateTime(iso: string): string {
   }
 }
 
-function formatWhatsAppUrl(celular: string, nombre: string, spaName: string, rewardBirthday: string): string {
-  const digits = celular.replace(/[^0-9]/g, '');
-  // If 10-digit local Colombian-style mobile without country code, prepend 57; otherwise keep digits
-  const phone = digits.length === 10 && digits.startsWith('3') ? `57${digits}` : digits;
-  const firstName = nombre.trim().split(' ')[0] || nombre;
-  const message = `¡Feliz cumpleaños, ${firstName}! En ${spaName} queremos celebrar contigo tu mes especial. Tienes disponible tu regalo de cumpleaños: ${rewardBirthday}. ¡Escríbenos para agendar tu cita y consentirte!`;
-  return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
-}
-
 export const AdminPortal: React.FC<AdminPortalProps> = ({
   config,
   onConfigUpdated,
   onExitAdmin,
 }) => {
-  // Token kept strictly in React memory (never localStorage)
+  // Token kept strictly in React memory
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [authStatus, setAuthStatus] = useState<AdminAuthStatus | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -91,13 +92,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   // Admin workspace state
   const [activeTab, setActiveTab] = useState<AdminTab>('clientes');
   const [searchQuery, setSearchQuery] = useState('');
+  const [clientFilter, setClientFilter] = useState<ClientListFilter>('todas');
   const [clients, setClients] = useState<ClientAdminRecord[]>([]);
+  const [stats, setStats] = useState<AdminDashboardStats>({
+    heartsToday: 0,
+    birthdaysThisMonth: 0,
+    clientsWithRewardReady: 0,
+  });
   const [clientsLoading, setClientsLoading] = useState(false);
   const [selectedClient, setSelectedClient] = useState<ClientAdminRecord | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
 
-  // Heart action state + 5-second anti-double-click cooldown
-  const [selectedService, setSelectedService] = useState<string>(config.services[0] || 'Uñas');
+  // One-step heart action + 5-second safety cooldown
   const [customService, setCustomService] = useState('');
   const [heartLockSeconds, setHeartLockSeconds] = useState(0);
   const [confirmRemoveHeart, setConfirmRemoveHeart] = useState(false);
@@ -122,9 +128,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [auditFilter, setAuditFilter] = useState<'all' | 'movimientos' | 'canjes'>('all');
   const [auditLoading, setAuditLoading] = useState(false);
 
-  // Settings
+  // Spa Settings
   const [cfgReward5, setCfgReward5] = useState(config.reward5Hearts);
   const [cfgRewardBirthday, setCfgRewardBirthday] = useState(config.rewardBirthday);
+  const [cfgWhatsappNumber, setCfgWhatsappNumber] = useState(config.whatsappNumber || '');
   const [cfgServicesText, setCfgServicesText] = useState(config.services.join(', '));
   const [cfgNewPin, setCfgNewPin] = useState('');
   const [cfgSaving, setCfgSaving] = useState(false);
@@ -133,13 +140,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   useEffect(() => {
     setCfgReward5(config.reward5Hearts);
     setCfgRewardBirthday(config.rewardBirthday);
+    setCfgWhatsappNumber(config.whatsappNumber || '');
     setCfgServicesText(config.services.join(', '));
-    if (config.services.length > 0 && !config.services.includes(selectedService)) {
-      setSelectedService(config.services[0]);
-    }
-  }, [config, selectedService]);
+  }, [config]);
 
-  // Load initial auth status
   useEffect(() => {
     let active = true;
     setAuthLoading(true);
@@ -159,7 +163,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     };
   }, []);
 
-  // 5-second lock timer
   useEffect(() => {
     if (heartLockSeconds <= 0) return;
     const timer = setTimeout(() => {
@@ -194,8 +197,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       try {
         const res = await adminFetch(`/api/admin/clients?q=${encodeURIComponent(query)}`);
         if (!res.ok) return;
-        const data = (await res.json()) as { clients?: ClientAdminRecord[] };
+        const data = (await res.json()) as {
+          clients?: ClientAdminRecord[];
+          stats?: AdminDashboardStats;
+        };
         if (data.clients) setClients(data.clients);
+        if (data.stats) setStats(data.stats);
       } finally {
         setClientsLoading(false);
       }
@@ -248,7 +255,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     }
   }, [activeTab, adminToken, auditFilter, loadAudit, loadBirthdays, loadClients, searchQuery]);
 
-  // Listen to SSE client updates while admin panel is open
+  // Real-time SSE updates
   useEffect(() => {
     if (!adminToken) return;
     const source = new EventSource('/api/events');
@@ -261,6 +268,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       source.close();
     };
   }, [activeTab, adminToken, auditFilter, loadAudit, loadBirthdays, loadClients, searchQuery]);
+
+  const filteredClients = useMemo(() => {
+    if (clientFilter === 'premio_listo') {
+      return clients.filter((c) => c.corazones >= 5);
+    }
+    if (clientFilter === 'te_extranamos') {
+      return clients.filter((c) => daysSinceDate(c.lastVisitAt) > 30);
+    }
+    return clients;
+  }, [clients, clientFilter]);
 
   const handleSetupPin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -324,6 +341,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     setScannerOpen(false);
     setActionFeedback(null);
     setConfirmRemoveHeart(false);
+    setCustomService('');
     try {
       const res = await adminFetch(`/api/admin/clients/${encodeURIComponent(clientId)}`);
       const data = (await res.json()) as { client?: ClientAdminRecord; error?: string };
@@ -338,14 +356,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     }
   };
 
-  const handleHeartAction = async (delta: 1 | -1) => {
+  const handleOneStepHeart = async (delta: 1 | -1, serviceName?: string) => {
     if (!selectedClient || actionBusy) return;
     if (delta === 1 && heartLockSeconds > 0) return;
 
     const servicioFinal =
-      delta === 1
-        ? customService.trim() || selectedService
-        : null;
+      delta === 1 ? (serviceName ?? customService.trim()) || 'Visita Spa' : null;
 
     setActionBusy(true);
     setActionFeedback(null);
@@ -370,7 +386,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         setCustomService('');
         setActionFeedback({
           type: 'ok',
-          text: `+1 corazón sumado (${data.client.corazones}/5). Bloqueo de seguridad activo 5s.`,
+          text: `+1 corazón (${servicioFinal}) · Total ${data.client.corazones}/5.`,
         });
       } else {
         setActionFeedback({
@@ -516,6 +532,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         body: JSON.stringify({
           reward5Hearts: cfgReward5,
           rewardBirthday: cfgRewardBirthday,
+          whatsappNumber: cfgWhatsappNumber,
           services,
           newPin: cfgNewPin.trim() || undefined,
         }),
@@ -539,7 +556,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   if (!adminToken) {
     return (
       <div className="mx-auto w-full max-w-md px-4 py-10">
-        <div className="rounded-3xl border border-[#9E6B3B]/30 bg-white/80 p-6 sm:p-8 shadow-xl">
+        <div className="rounded-3xl border border-[#9E6B3B]/30 bg-white/85 p-6 sm:p-8 shadow-xl">
           <div className="flex items-center justify-between gap-3">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#5D3A1A] text-[#F6F0E6]">
               <ShieldCheck className="h-6 w-6" aria-hidden="true" />
@@ -676,7 +693,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               { id: 'clientes', label: 'Clientas y QR', icon: Users },
               { id: 'cumpleanos', label: 'Cumpleaños del Mes', icon: Cake },
               { id: 'auditoria', label: 'Auditoría', icon: ClipboardList },
-              { id: 'ajustes', label: 'Premios y PIN', icon: Settings },
+              { id: 'ajustes', label: 'Configuración del Spa', icon: Settings },
             ] as const
           ).map((tab) => {
             const Icon = tab.icon;
@@ -712,16 +729,67 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         </button>
       </div>
 
-      {/* TAB 1: CLIENTAS Y ESCÁNER QR */}
+      {/* TAB 1: DASHBOARD + CLIENTAS + ESCÁNER QR */}
       {activeTab === 'clientes' && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
-          {/* Lista + Buscador + Botón Escáner QR */}
-          <div className={`space-y-4 lg:col-span-5 ${selectedClient ? 'hidden lg:block' : 'block'}`}>
-            <div className="flex items-center gap-2">
+        <div className="space-y-5">
+          {/* 3 Tarjetas de Resumen del Dashboard */}
+          <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+            <div className="rounded-2xl border border-[#9E6B3B]/25 bg-white/80 p-3.5 sm:p-5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] sm:text-xs font-medium text-[#5D3A1A]/75 leading-tight">
+                  Corazones hoy
+                </p>
+                <Heart className="h-4 w-4 text-[#9E6B3B] fill-[#E3B8A8] shrink-0" aria-hidden="true" />
+              </div>
+              <p className="mt-2 font-display text-2xl sm:text-4xl font-semibold text-[#5D3A1A] tabular-nums">
+                {stats.heartsToday}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('cumpleanos')}
+              className="rounded-2xl border border-[#9E6B3B]/25 bg-white/80 p-3.5 sm:p-5 text-left transition hover:border-[#9E6B3B]/60 hover:bg-white"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] sm:text-xs font-medium text-[#5D3A1A]/75 leading-tight">
+                  Cumples del mes
+                </p>
+                <Cake className="h-4 w-4 text-[#9E6B3B] shrink-0" aria-hidden="true" />
+              </div>
+              <p className="mt-2 font-display text-2xl sm:text-4xl font-semibold text-[#5D3A1A] tabular-nums">
+                {stats.birthdaysThisMonth}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setClientFilter((prev) => (prev === 'premio_listo' ? 'todas' : 'premio_listo'))}
+              className={`rounded-2xl border p-3.5 sm:p-5 text-left transition ${
+                clientFilter === 'premio_listo'
+                  ? 'border-[#9E6B3B] bg-[#E5D7C5]/75'
+                  : 'border-[#9E6B3B]/25 bg-white/80 hover:border-[#9E6B3B]/60 hover:bg-white'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] sm:text-xs font-medium text-[#5D3A1A]/75 leading-tight">
+                  Premio listo
+                </p>
+                <Sparkles className="h-4 w-4 text-[#9E6B3B] shrink-0" aria-hidden="true" />
+              </div>
+              <p className="mt-2 font-display text-2xl sm:text-4xl font-semibold text-[#5D3A1A] tabular-nums">
+                {stats.clientsWithRewardReady}
+              </p>
+            </button>
+          </div>
+
+          {/* Controles principales: Escáner QR + Nueva Clienta + Buscador + Filtros */}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2 sm:w-auto">
               <button
                 type="button"
                 onClick={() => setScannerOpen(true)}
-                className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl bg-[#9E6B3B] px-4 text-sm font-semibold text-[#F6F0E6] shadow-sm transition hover:bg-[#5D3A1A] active:scale-[0.99] whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[48px] flex-1 sm:flex-none items-center justify-center gap-2 rounded-2xl bg-[#9E6B3B] px-5 text-sm font-semibold text-[#F6F0E6] shadow-sm transition hover:bg-[#5D3A1A] active:scale-[0.99] whitespace-nowrap shrink-0"
               >
                 <QrCode className="h-4 w-4" aria-hidden="true" />
                 <span>Escanear QR</span>
@@ -736,7 +804,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               </button>
             </div>
 
-            <div className="relative">
+            <div className="relative flex-1 sm:max-w-sm">
               <Search
                 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9E6B3B]"
                 aria-hidden="true"
@@ -746,18 +814,56 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Buscar por nombre, celular o cédula..."
-                className="min-h-[46px] w-full rounded-2xl border border-[#9E6B3B]/30 bg-white/80 pl-10 pr-4 text-sm text-[#1E1E1E] placeholder:text-[#5D3A1A]/50 focus:border-[#5D3A1A] focus:outline-none"
+                className="min-h-[48px] w-full rounded-2xl border border-[#9E6B3B]/30 bg-white/85 pl-10 pr-4 text-sm text-[#1E1E1E] placeholder:text-[#5D3A1A]/50 focus:border-[#5D3A1A] focus:outline-none"
               />
             </div>
+          </div>
 
-            <div className="rounded-3xl border border-[#5D3A1A]/12 bg-white/70 overflow-hidden">
-              {clientsLoading ? (
-                <p className="p-6 text-center text-sm text-[#5D3A1A]/75">Cargando clientas...</p>
-              ) : clients.length === 0 ? (
-                <div className="p-7 text-center">
-                  <p className="text-sm font-medium text-[#5D3A1A]">
-                    {searchQuery ? 'No hay clientas que coincidan con tu búsqueda.' : 'Aún no hay clientas registradas.'}
-                  </p>
+          {/* Filtros segmentados incluyendo "Te extrañamos (+30 días)" */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            {(
+              [
+                { id: 'todas', label: 'Todas las clientas' },
+                { id: 'premio_listo', label: 'Premio listo (5/5)' },
+                { id: 'te_extranamos', label: 'Te extrañamos (+30 días)' },
+              ] as const
+            ).map((f) => {
+              const active = clientFilter === f.id;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setClientFilter(f.id)}
+                  className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold transition whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'bg-[#5D3A1A] text-[#F6F0E6]'
+                      : 'border border-[#9E6B3B]/25 bg-white/70 text-[#5D3A1A] hover:bg-[#E5D7C5]/75'
+                  }`}
+                >
+                  {f.id === 'te_extranamos' && <Clock className="h-3.5 w-3.5" aria-hidden="true" />}
+                  {f.id === 'premio_listo' && <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />}
+                  <span>{f.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Lista de Clientas */}
+          <div className="rounded-3xl border border-[#5D3A1A]/12 bg-white/80 overflow-hidden">
+            {clientsLoading ? (
+              <p className="p-8 text-center text-sm text-[#5D3A1A]/75">Cargando clientas...</p>
+            ) : filteredClients.length === 0 ? (
+              <div className="p-8 text-center">
+                <p className="text-sm font-medium text-[#5D3A1A]">
+                  {clientFilter === 'te_extranamos'
+                    ? '¡Excelente! No tienes clientas con más de 30 días sin visitarte.'
+                    : clientFilter === 'premio_listo'
+                      ? 'No hay clientas con 5/5 corazones pendientes por canjear.'
+                      : searchQuery
+                        ? 'No hay clientas que coincidan con tu búsqueda.'
+                        : 'Aún no hay clientas registradas.'}
+                </p>
+                {clientFilter === 'todas' && !searchQuery && (
                   <button
                     type="button"
                     onClick={openCreateModal}
@@ -766,303 +872,100 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Registrar primera clienta</span>
                   </button>
-                </div>
-              ) : (
-                <ul className="divide-y divide-[#5D3A1A]/10">
-                  {clients.map((item) => {
-                    const isSelected = selectedClient?.id === item.id;
-                    return (
-                      <li key={item.id}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedClient(item);
-                            setActionFeedback(null);
-                            setConfirmRemoveHeart(false);
-                          }}
-                          className={`flex w-full min-h-[64px] items-center justify-between gap-3 px-4 py-3 text-left transition ${
-                            isSelected ? 'bg-[#E5D7C5]/80' : 'hover:bg-[#F6F0E6]/80'
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <p className="font-semibold text-sm text-[#5D3A1A] truncate flex items-center gap-1.5">
-                              <span>{item.nombre}</span>
-                              {item.birthdayGiftAvailable && (
-                                <Cake className="h-3.5 w-3.5 text-[#9E6B3B] shrink-0" aria-label="Cumpleañera con regalo disponible" />
-                              )}
-                            </p>
-                            <p className="mt-0.5 text-xs text-[#5D3A1A]/75 tabular-nums truncate">
-                              {item.celular} · C.C. {item.cedula}
-                            </p>
-                          </div>
-                          <div className="text-right shrink-0 tabular-nums">
-                            <span className="inline-flex items-center gap-1 text-sm font-semibold text-[#5D3A1A]">
-                              <Heart className="h-3.5 w-3.5 fill-[#E3B8A8] text-[#9E6B3B]" aria-hidden="true" />
-                              {item.corazones}/5
-                            </span>
-                            <p className="text-[11px] text-[#5D3A1A]/65">
-                              {item.tarjetasCompletadas} compl.
-                            </p>
-                          </div>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          </div>
-
-          {/* Ficha Activa de Clienta */}
-          <div className={`lg:col-span-7 ${selectedClient ? 'block' : 'hidden lg:block'}`}>
-            {!selectedClient ? (
-              <div className="rounded-3xl border border-dashed border-[#9E6B3B]/35 bg-[#E5D7C5]/30 p-10 text-center">
-                <QrCode className="mx-auto h-10 w-10 text-[#9E6B3B]/70" aria-hidden="true" />
-                <p className="mt-3 font-display text-2xl font-semibold text-[#5D3A1A]">
-                  Selecciona o escanea una clienta
-                </p>
-                <p className="mt-1 text-sm text-[#5D3A1A]/75">
-                  Elige una clienta de la lista o escanea el código QR de su tarjeta 3D para sumar corazones o canjear premios.
-                </p>
+                )}
               </div>
             ) : (
-              <div className="space-y-5">
-                <button
-                  type="button"
-                  onClick={() => setSelectedClient(null)}
-                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-3 text-sm font-medium text-[#5D3A1A] hover:bg-[#E5D7C5] lg:hidden"
-                >
-                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                  <span>Volver a la lista</span>
-                </button>
+              <ul className="divide-y divide-[#5D3A1A]/10">
+                {filteredClients.map((item) => {
+                  const tier = getLoyaltyTier(item.tarjetasCompletadas);
+                  const inactiveDays = daysSinceDate(item.lastVisitAt);
+                  const isMissYou = inactiveDays > 30;
+                  const waTemplate: AdminWhatsAppTemplate = item.birthdayGiftAvailable
+                    ? 'cumpleanos'
+                    : isMissYou
+                      ? 'recordatorio'
+                      : 'bienvenida';
+                  const waUrl = buildAdminClientWhatsAppUrl(
+                    item.celular,
+                    item.nombre,
+                    config,
+                    waTemplate
+                  );
 
-                {/* Encabezado de ficha */}
-                <div className="rounded-3xl border border-[#9E6B3B]/25 bg-white/80 p-5 sm:p-6 shadow-sm">
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="min-w-0">
-                      <h2 className="font-display text-3xl font-semibold text-[#5D3A1A] break-words">
-                        {selectedClient.nombre}
-                      </h2>
-                      <p className="mt-1 text-xs text-[#5D3A1A]/80 tabular-nums">
-                        C.C. {selectedClient.cedula} · Cel. {selectedClient.celular} · Cumpleaños {selectedClient.fechaNacimientoLabel}
-                        {selectedClient.birthYear ? ` (${selectedClient.birthYear})` : ''}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(selectedClient)}
-                      className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#9E6B3B]/30 px-3 text-xs font-semibold text-[#5D3A1A] hover:bg-[#E5D7C5] whitespace-nowrap shrink-0"
+                  return (
+                    <li
+                      key={item.id}
+                      className="flex items-center justify-between gap-2.5 px-4 py-3.5 sm:px-5 hover:bg-[#F6F0E6]/75 transition"
                     >
-                      <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Editar</span>
-                    </button>
-                  </div>
-
-                  {/* Alerta de Cumpleaños */}
-                  {selectedClient.isBirthdayMonth && (
-                    <div
-                      className={`mt-4 rounded-2xl border p-4 ${
-                        selectedClient.birthdayGiftAvailable
-                          ? 'border-[#9E6B3B]/45 bg-[#E3B8A8]/40'
-                          : 'border-[#5D3A1A]/15 bg-[#E5D7C5]/50'
-                      }`}
-                    >
-                      {selectedClient.birthdayGiftAvailable ? (
-                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                          <div className="flex items-start gap-2.5">
-                            <Cake className="mt-0.5 h-5 w-5 text-[#9E6B3B] shrink-0" aria-hidden="true" />
-                            <div>
-                              <p className="text-sm font-bold text-[#5D3A1A]">
-                                Cumpleañera del mes - Regalo disponible
-                              </p>
-                              <p className="text-xs text-[#1E1E1E]/80 mt-0.5">{config.rewardBirthday}</p>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            disabled={actionBusy}
-                            onClick={() => void handleRedeemBirthday()}
-                            className="min-h-[44px] rounded-xl bg-[#9E6B3B] px-4 text-xs font-semibold text-[#F6F0E6] shadow-sm transition hover:bg-[#5D3A1A] disabled:opacity-60 whitespace-nowrap shrink-0"
-                          >
-                            Canjear Regalo de Cumpleaños
-                          </button>
-                        </div>
-                      ) : (
-                        <p className="text-xs font-semibold text-[#5D3A1A] flex items-center gap-2">
-                          <Check className="h-4 w-4 text-[#9E6B3B]" aria-hidden="true" />
-                          <span>Regalo de cumpleaños de este año ya fue canjeado.</span>
-                        </p>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Progreso de 5 Corazones */}
-                  <div className="mt-5 rounded-2xl bg-[#F6F0E6] p-4 border border-[#5D3A1A]/10">
-                    <div className="flex items-center justify-between text-xs font-semibold text-[#5D3A1A] mb-3">
-                      <span>Progreso de tarjeta actual</span>
-                      <span className="tabular-nums">
-                        {selectedClient.corazones}/5 corazones · {selectedClient.tarjetasCompletadas} completadas
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-5 gap-2">
-                      {[1, 2, 3, 4, 5].map((n) => {
-                        const filled = n <= selectedClient.corazones;
-                        return (
-                          <div
-                            key={n}
-                            className={`flex h-12 items-center justify-center rounded-xl border ${
-                              filled
-                                ? 'border-[#9E6B3B]/60 bg-[#E3B8A8]/70'
-                                : 'border-dashed border-[#9E6B3B]/30 bg-white/50'
-                            }`}
-                          >
-                            <Heart
-                              className={`h-5 w-5 ${
-                                filled ? 'fill-[#9E6B3B] text-[#5D3A1A]' : 'text-[#9E6B3B]/30'
-                              }`}
-                              aria-hidden="true"
-                            />
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Selector de Servicio + Acciones */}
-                  <div className="mt-5 space-y-4">
-                    <div>
-                      <p className="text-xs font-semibold text-[#5D3A1A] mb-2">
-                        Servicio realizado (opcional para +1 corazón)
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        {config.services.map((srv) => {
-                          const active = selectedService === srv && !customService.trim();
-                          return (
-                            <button
-                              key={srv}
-                              type="button"
-                              onClick={() => {
-                                setSelectedService(srv);
-                                setCustomService('');
-                              }}
-                              className={`min-h-[38px] rounded-xl px-3 text-xs font-medium transition whitespace-nowrap shrink-0 ${
-                                active
-                                  ? 'bg-[#5D3A1A] text-[#F6F0E6]'
-                                  : 'bg-[#E5D7C5]/75 text-[#5D3A1A] hover:bg-[#E5D7C5]'
-                              }`}
-                            >
-                              {srv}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <input
-                        type="text"
-                        value={customService}
-                        onChange={(e) => setCustomService(e.target.value)}
-                        placeholder="Otro servicio o producto (opcional)..."
-                        className="mt-2.5 min-h-[42px] w-full rounded-xl border border-[#9E6B3B]/25 bg-[#F6F0E6]/60 px-3 text-xs text-[#1E1E1E] placeholder:text-[#5D3A1A]/45 focus:border-[#5D3A1A] focus:outline-none"
-                      />
-                    </div>
-
-                    {actionFeedback && (
-                      <div
-                        className={`rounded-xl px-4 py-2.5 text-xs font-semibold ${
-                          actionFeedback.type === 'ok'
-                            ? 'bg-[#E3B8A8]/35 text-[#5D3A1A] border border-[#9E6B3B]/35'
-                            : 'bg-red-50 text-red-900 border border-red-800/20'
-                        }`}
-                      >
-                        {actionFeedback.text}
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       <button
                         type="button"
-                        disabled={actionBusy || heartLockSeconds > 0 || selectedClient.corazones >= 5}
-                        onClick={() => void handleHeartAction(1)}
-                        className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#9E6B3B] px-4 text-sm font-semibold text-[#F6F0E6] shadow-sm transition hover:bg-[#5D3A1A] disabled:opacity-50 whitespace-nowrap shrink-0"
+                        onClick={() => {
+                          setSelectedClient(item);
+                          setActionFeedback(null);
+                          setConfirmRemoveHeart(false);
+                          setCustomService('');
+                        }}
+                        className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left min-h-[48px]"
                       >
-                        <Plus className="h-4 w-4" aria-hidden="true" />
-                        <span>
-                          {heartLockSeconds > 0
-                            ? `Bloqueado ${heartLockSeconds}s...`
-                            : selectedClient.corazones >= 5
-                              ? 'Tarjeta llena (5/5)'
-                              : '+1 Corazón'}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={actionBusy || selectedClient.corazones < 5}
-                        onClick={() => void handleRedeemReward()}
-                        className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#5D3A1A] px-4 text-sm font-semibold text-[#F6F0E6] shadow-sm transition hover:bg-[#1E1E1E] disabled:opacity-35 whitespace-nowrap shrink-0"
-                      >
-                        <Sparkles className="h-4 w-4" aria-hidden="true" />
-                        <span>Canjear Premio (5 Corazones)</span>
-                      </button>
-                    </div>
-
-                    {/* -1 Corazón con confirmación anti-error */}
-                    <div className="flex items-center justify-between border-t border-[#5D3A1A]/10 pt-3">
-                      {!confirmRemoveHeart ? (
-                        <button
-                          type="button"
-                          disabled={actionBusy || selectedClient.corazones <= 0}
-                          onClick={() => setConfirmRemoveHeart(true)}
-                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-[#1E1E1E]/75 hover:bg-[#E5D7C5] disabled:opacity-40"
-                        >
-                          <Minus className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>-1 Corazón (corregir)</span>
-                        </button>
-                      ) : (
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-medium text-[#5D3A1A]">¿Restar 1 corazón?</span>
-                          <button
-                            type="button"
-                            disabled={actionBusy}
-                            onClick={() => void handleHeartAction(-1)}
-                            className="min-h-[38px] rounded-xl bg-[#1E1E1E] px-3 text-xs font-semibold text-[#F6F0E6]"
-                          >
-                            Confirmar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmRemoveHeart(false)}
-                            className="min-h-[38px] rounded-xl px-3 text-xs font-medium text-[#5D3A1A]"
-                          >
-                            Cancelar
-                          </button>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <p className="font-semibold text-sm sm:text-base text-[#5D3A1A] truncate">
+                              {item.nombre}
+                            </p>
+                            {tier.isVip && (
+                              <Crown
+                                className="h-3.5 w-3.5 text-[#9E6B3B] shrink-0"
+                                aria-label="Clienta VIP"
+                              />
+                            )}
+                            {item.birthdayGiftAvailable && (
+                              <Cake
+                                className="h-3.5 w-3.5 text-[#9E6B3B] shrink-0"
+                                aria-label="Cumpleañera con regalo disponible"
+                              />
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-xs text-[#5D3A1A]/75 tabular-nums truncate">
+                            {formatMemberNumber(item.memberNumber)} · {item.celular}
+                            {isMissYou ? ` · Hace ${inactiveDays} días` : ` · ${tier.label}`}
+                          </p>
                         </div>
-                      )}
-                      <span className="text-[11px] text-[#5D3A1A]/65 tabular-nums">ID: {selectedClient.id}</span>
-                    </div>
-                  </div>
-                </div>
 
-                {/* Historial reciente de la clienta */}
-                <div className="rounded-3xl border border-[#5D3A1A]/12 bg-white/65 p-5">
-                  <h3 className="font-display text-xl font-semibold text-[#5D3A1A]">
-                    Actividad Reciente
-                  </h3>
-                  {selectedClient.history.length === 0 ? (
-                    <p className="mt-2 text-xs text-[#5D3A1A]/75">Sin movimientos todavía.</p>
-                  ) : (
-                    <ul className="mt-3 divide-y divide-[#5D3A1A]/10">
-                      {selectedClient.history.slice(0, 8).map((h) => (
-                        <li key={h.id} className="flex items-center justify-between gap-3 py-2.5 text-xs">
-                          <span className="text-[#1E1E1E] font-medium">{h.descripcion}</span>
-                          <span className="text-[#5D3A1A]/70 tabular-nums shrink-0">
-                            {formatDateTime(h.createdAt)}
+                        <div className="text-right shrink-0 tabular-nums">
+                          <span className="inline-flex items-center gap-1 text-sm font-semibold text-[#5D3A1A]">
+                            <Heart className="h-3.5 w-3.5 fill-[#E3B8A8] text-[#9E6B3B]" aria-hidden="true" />
+                            {item.corazones}/5
                           </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              </div>
+                          <p className="text-[11px] text-[#5D3A1A]/65">
+                            {item.tarjetasCompletadas} compl.
+                          </p>
+                        </div>
+                      </button>
+
+                      {/* Botón directo de WhatsApp junto a cada clienta */}
+                      <a
+                        href={waUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={
+                          waTemplate === 'cumpleanos'
+                            ? 'Enviar felicitación de cumpleaños por WhatsApp'
+                            : waTemplate === 'recordatorio'
+                              ? 'Enviar recordatorio de visita por WhatsApp'
+                              : 'Enviar saludo de bienvenida por WhatsApp'
+                        }
+                        aria-label={`Enviar WhatsApp a ${item.nombre}`}
+                        className="inline-flex h-11 min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#9E6B3B]/30 bg-[#F6F0E6] px-3 text-xs font-semibold text-[#5D3A1A] transition hover:bg-[#E5D7C5] shrink-0"
+                      >
+                        <MessageCircle className="h-4 w-4 text-[#9E6B3B]" aria-hidden="true" />
+                        <span className="hidden sm:inline">
+                          {waTemplate === 'recordatorio' ? 'Invitar' : 'WhatsApp'}
+                        </span>
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
           </div>
         </div>
@@ -1085,7 +988,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             </span>
           </div>
 
-          <div className="rounded-3xl border border-[#5D3A1A]/12 bg-white/75 overflow-hidden">
+          <div className="rounded-3xl border border-[#5D3A1A]/12 bg-white/80 overflow-hidden">
             {birthdaysLoading ? (
               <p className="p-8 text-center text-sm text-[#5D3A1A]/75">Cargando cumpleañeras...</p>
             ) : birthdays.length === 0 ? (
@@ -1110,7 +1013,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         </span>
                       </p>
                       <p className="mt-0.5 text-xs text-[#5D3A1A]/75 tabular-nums">
-                        Cel. {b.celular} ·{' '}
+                        {formatMemberNumber(b.memberNumber)} · Cel. {b.celular} ·{' '}
                         {b.birthdayGiftRedeemedThisYear
                           ? 'Regalo de este año ya canjeado'
                           : 'Regalo disponible este mes'}
@@ -1121,15 +1024,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       <button
                         type="button"
                         onClick={() => void openClientById(b.id)}
-                        className="min-h-[42px] rounded-xl border border-[#9E6B3B]/30 px-3.5 text-xs font-semibold text-[#5D3A1A] hover:bg-[#E5D7C5] whitespace-nowrap shrink-0"
+                        className="min-h-[44px] rounded-xl border border-[#9E6B3B]/30 px-3.5 text-xs font-semibold text-[#5D3A1A] hover:bg-[#E5D7C5] whitespace-nowrap shrink-0"
                       >
                         Abrir ficha
                       </button>
                       <a
-                        href={formatWhatsAppUrl(b.celular, b.nombre, config.spaName, config.rewardBirthday)}
+                        href={buildAdminClientWhatsAppUrl(b.celular, b.nombre, config, 'cumpleanos')}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#5D3A1A] px-4 text-xs font-semibold text-[#F6F0E6] transition hover:bg-[#1E1E1E] whitespace-nowrap shrink-0"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#5D3A1A] px-4 text-xs font-semibold text-[#F6F0E6] transition hover:bg-[#1E1E1E] whitespace-nowrap shrink-0"
                       >
                         <MessageCircle className="h-4 w-4" aria-hidden="true" />
                         <span>Felicitar WhatsApp</span>
@@ -1180,7 +1083,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             </div>
           </div>
 
-          <div className="rounded-3xl border border-[#5D3A1A]/12 bg-white/75 overflow-hidden">
+          <div className="rounded-3xl border border-[#5D3A1A]/12 bg-white/80 overflow-hidden">
             {auditLoading ? (
               <p className="p-8 text-center text-sm text-[#5D3A1A]/75">Cargando auditoría...</p>
             ) : auditEntries.length === 0 ? (
@@ -1246,15 +1149,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         </div>
       )}
 
-      {/* TAB 4: AJUSTES DE PREMIOS Y PIN */}
+      {/* TAB 4: CONFIGURACIÓN DEL SPA */}
       {activeTab === 'ajustes' && (
         <div className="mx-auto max-w-2xl space-y-6">
-          <div className="rounded-3xl border border-[#9E6B3B]/25 bg-white/80 p-6 sm:p-7">
+          <div className="rounded-3xl border border-[#9E6B3B]/25 bg-white/85 p-6 sm:p-7">
             <h2 className="font-display text-3xl font-semibold text-[#5D3A1A]">
-              Recompensas y Seguridad
+              Configuración del Spa
             </h2>
             <p className="mt-1 text-sm text-[#5D3A1A]/80">
-              Personaliza los premios visibles en la tarjeta de tus clientas y administra el PIN del spa.
+              Edita los premios visibles en las tarjetas digitales, tu número de WhatsApp y la seguridad del panel.
             </p>
 
             <form onSubmit={handleSaveConfig} className="mt-6 space-y-4">
@@ -1268,13 +1171,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   required
                   value={cfgReward5}
                   onChange={(e) => setCfgReward5(e.target.value)}
+                  placeholder="Ej. Hidratación capilar o diseño de cejas gratis"
                   className="min-h-[46px] w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 px-3.5 text-sm text-[#1E1E1E] focus:border-[#5D3A1A] focus:outline-none"
                 />
               </div>
 
               <div>
                 <label htmlFor="cfg-bday" className="block text-xs font-semibold text-[#5D3A1A] mb-1.5">
-                  Regalo de cumpleaños (1 vez al año durante su mes)
+                  Regalo de cumpleaños del mes
                 </label>
                 <input
                   id="cfg-bday"
@@ -1282,8 +1186,27 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   required
                   value={cfgRewardBirthday}
                   onChange={(e) => setCfgRewardBirthday(e.target.value)}
+                  placeholder="Ej. Ritual facial hidratante express de cortesía"
                   className="min-h-[46px] w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 px-3.5 text-sm text-[#1E1E1E] focus:border-[#5D3A1A] focus:outline-none"
                 />
+              </div>
+
+              <div>
+                <label htmlFor="cfg-whatsapp" className="block text-xs font-semibold text-[#5D3A1A] mb-1.5">
+                  Número de WhatsApp del negocio (con código de país)
+                </label>
+                <input
+                  id="cfg-whatsapp"
+                  type="tel"
+                  inputMode="tel"
+                  value={cfgWhatsappNumber}
+                  onChange={(e) => setCfgWhatsappNumber(e.target.value.replace(/[^0-9+\s-]/g, ''))}
+                  placeholder="Ej. 573001234567"
+                  className="min-h-[46px] w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 px-3.5 text-sm text-[#1E1E1E] tabular-nums focus:border-[#5D3A1A] focus:outline-none"
+                />
+                <p className="mt-1 text-[11px] text-[#5D3A1A]/70">
+                  Las clientas usarán este número cuando presionen "Reclamar y agendar por WhatsApp".
+                </p>
               </div>
 
               <div>
@@ -1356,10 +1279,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         </div>
       )}
 
-      {/* Barra de Navegación Inferior Móvil (<= 15% altura viewport) */}
+      {/* Barra de Navegación Inferior Móvil */}
       <nav
         aria-label="Navegación de administradora"
-        className="fixed bottom-0 left-0 right-0 z-40 border-t border-[#5D3A1A]/15 bg-[#F6F0E6]/95 backdrop-blur-md lg:hidden pb-safe"
+        className="fixed bottom-0 left-0 right-0 z-30 border-t border-[#5D3A1A]/15 bg-[#F6F0E6]/95 backdrop-blur-md lg:hidden pb-safe"
       >
         <div className="mx-auto grid max-w-lg grid-cols-4 items-center h-14">
           {(
@@ -1367,7 +1290,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               { id: 'clientes', label: 'Clientas', icon: Users },
               { id: 'cumpleanos', label: 'Cumples', icon: Cake },
               { id: 'auditoria', label: 'Auditoría', icon: ClipboardList },
-              { id: 'ajustes', label: 'Ajustes', icon: Settings },
+              { id: 'ajustes', label: 'Config.', icon: Settings },
             ] as const
           ).map((tab) => {
             const Icon = tab.icon;
@@ -1388,6 +1311,312 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           })}
         </div>
       </nav>
+
+      {/* BOTTOM SHEET / MODAL AL ESCANEAR QR O SELECCIONAR CLIENTA */}
+      {selectedClient && (
+        <div
+          className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-[#1E1E1E]/60 backdrop-blur-xs p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="selected-client-sheet-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedClient(null);
+          }}
+        >
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-[#9E6B3B]/35 bg-[#F6F0E6] p-5 sm:p-6 shadow-2xl">
+            <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-[#5D3A1A]/20 sm:hidden" aria-hidden="true" />
+
+            {/* Encabezado de Ficha en Bottom Sheet */}
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-[11px] font-semibold text-[#9E6B3B] uppercase tracking-wider tabular-nums">
+                  <span>{formatMemberNumber(selectedClient.memberNumber)}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1">
+                    {getLoyaltyTier(selectedClient.tarjetasCompletadas).isVip && (
+                      <Crown className="h-3 w-3" aria-hidden="true" />
+                    )}
+                    {getLoyaltyTier(selectedClient.tarjetasCompletadas).label}
+                  </span>
+                </div>
+                <h2
+                  id="selected-client-sheet-title"
+                  className="mt-0.5 font-display text-2xl sm:text-3xl font-semibold text-[#5D3A1A] break-words"
+                >
+                  {selectedClient.nombre}
+                </h2>
+                <p className="mt-0.5 text-xs text-[#5D3A1A]/80 tabular-nums">
+                  C.C. {selectedClient.cedula} · Cel. {selectedClient.celular} · Cumple {selectedClient.fechaNacimientoLabel}
+                  {selectedClient.birthYear ? ` (${selectedClient.birthYear})` : ''}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => openEditModal(selectedClient)}
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#9E6B3B]/30 bg-white/80 text-[#5D3A1A] hover:bg-[#E5D7C5]"
+                  aria-label="Editar datos de la clienta"
+                >
+                  <Edit3 className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedClient(null)}
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#E5D7C5]/75 text-[#5D3A1A] hover:bg-[#E5D7C5]"
+                  aria-label="Cerrar ficha"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Alerta Cumpleañera del Mes */}
+            {selectedClient.isBirthdayMonth && (
+              <div
+                className={`mt-4 rounded-2xl border p-3.5 ${
+                  selectedClient.birthdayGiftAvailable
+                    ? 'border-[#9E6B3B]/50 bg-[#E3B8A8]/40'
+                    : 'border-[#5D3A1A]/15 bg-[#E5D7C5]/60'
+                }`}
+              >
+                {selectedClient.birthdayGiftAvailable ? (
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                    <div className="flex items-start gap-2.5">
+                      <Cake className="mt-0.5 h-4 w-4 text-[#9E6B3B] shrink-0" aria-hidden="true" />
+                      <div>
+                        <p className="text-xs font-bold text-[#5D3A1A]">
+                          Cumpleañera del mes · Regalo disponible
+                        </p>
+                        <p className="text-xs text-[#1E1E1E]/80">{config.rewardBirthday}</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={actionBusy}
+                      onClick={() => void handleRedeemBirthday()}
+                      className="min-h-[42px] rounded-xl bg-[#9E6B3B] px-3.5 text-xs font-semibold text-[#F6F0E6] transition hover:bg-[#5D3A1A] disabled:opacity-60 whitespace-nowrap shrink-0"
+                    >
+                      Canjear Regalo
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-xs font-semibold text-[#5D3A1A] flex items-center gap-2">
+                    <Check className="h-4 w-4 text-[#9E6B3B]" aria-hidden="true" />
+                    <span>Regalo de cumpleaños de este año ya canjeado.</span>
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Barra de 5 Corazones */}
+            <div className="mt-4 rounded-2xl border border-[#9E6B3B]/25 bg-white/80 p-3.5">
+              <div className="flex items-center justify-between text-xs font-semibold text-[#5D3A1A] mb-2.5">
+                <span>Progreso de tarjeta</span>
+                <span className="tabular-nums text-[#9E6B3B]">
+                  {selectedClient.corazones}/5 corazones · {selectedClient.tarjetasCompletadas} compl.
+                </span>
+              </div>
+              <div className="grid grid-cols-5 gap-2">
+                {[1, 2, 3, 4, 5].map((n) => {
+                  const filled = n <= selectedClient.corazones;
+                  return (
+                    <div
+                      key={n}
+                      className={`flex h-11 items-center justify-center rounded-xl border transition-all duration-200 ${
+                        filled
+                          ? 'border-[#9E6B3B]/65 bg-[#E3B8A8]/70'
+                          : 'border-dashed border-[#9E6B3B]/30 bg-[#F6F0E6]/60'
+                      }`}
+                    >
+                      <Heart
+                        className={`h-5 w-5 transition-transform ${
+                          filled ? 'fill-[#9E6B3B] text-[#5D3A1A] scale-105' : 'text-[#9E6B3B]/30'
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {actionFeedback && (
+              <div
+                className={`mt-3 rounded-xl px-4 py-2.5 text-xs font-semibold ${
+                  actionFeedback.type === 'ok'
+                    ? 'bg-[#E3B8A8]/40 text-[#5D3A1A] border border-[#9E6B3B]/35'
+                    : 'bg-red-50 text-red-900 border border-red-800/20'
+                }`}
+              >
+                {actionFeedback.text}
+              </div>
+            )}
+
+            {/* Canje de Premio 5/5 o Botonera Táctil de Servicios en 1 Paso */}
+            {selectedClient.corazones >= 5 ? (
+              <div className="mt-4 space-y-3 rounded-2xl border border-[#9E6B3B]/55 bg-white/90 p-4">
+                <div className="flex items-center gap-2">
+                  <span className="badge-gold-sheen inline-flex items-center gap-1 rounded-lg px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-[#F6F0E6] uppercase">
+                    <Sparkles className="h-3 w-3" aria-hidden="true" />
+                    <span>Premio Desbloqueado</span>
+                  </span>
+                </div>
+                <p className="text-xs text-[#5D3A1A]">
+                  Recompensa lista: <strong>{config.reward5Hearts}</strong>
+                </p>
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={() => void handleRedeemReward()}
+                  className="inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-[#5D3A1A] px-4 text-sm font-semibold text-[#F6F0E6] shadow-sm transition hover:bg-[#1E1E1E] disabled:opacity-50"
+                >
+                  <Sparkles className="h-4 w-4" aria-hidden="true" />
+                  <span>Canjear Premio (Reiniciar a 0/5)</span>
+                </button>
+              </div>
+            ) : (
+              <div className="mt-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-[#5D3A1A]">
+                    Toca el servicio para sumar +1 corazón al instante
+                  </p>
+                  {heartLockSeconds > 0 && (
+                    <span className="text-[11px] font-semibold text-[#9E6B3B] tabular-nums">
+                      Espera {heartLockSeconds}s
+                    </span>
+                  )}
+                </div>
+
+                {/* Botones táctiles grandes en 1 paso */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  {config.services.map((srv) => (
+                    <button
+                      key={srv}
+                      type="button"
+                      disabled={actionBusy || heartLockSeconds > 0}
+                      onClick={() => void handleOneStepHeart(1, srv)}
+                      className="flex min-h-[54px] items-center justify-between gap-2 rounded-2xl border border-[#9E6B3B]/35 bg-white/90 px-3.5 py-2.5 text-left text-xs sm:text-sm font-semibold text-[#5D3A1A] shadow-2xs transition hover:border-[#9E6B3B] hover:bg-[#E5D7C5]/60 active:scale-[0.98] disabled:opacity-45"
+                    >
+                      <span className="truncate">{srv}</span>
+                      <span className="inline-flex h-7 w-7 items-center justify-center rounded-xl bg-[#9E6B3B] text-[#F6F0E6] shrink-0">
+                        <Plus className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Otro servicio personalizado */}
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={customService}
+                    onChange={(e) => setCustomService(e.target.value)}
+                    placeholder="Otro servicio o producto..."
+                    className="min-h-[46px] flex-1 rounded-xl border border-[#9E6B3B]/30 bg-white/85 px-3 text-xs sm:text-sm text-[#1E1E1E] placeholder:text-[#5D3A1A]/45 focus:border-[#5D3A1A] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={actionBusy || heartLockSeconds > 0 || !customService.trim()}
+                    onClick={() => void handleOneStepHeart(1, customService.trim())}
+                    className="inline-flex min-h-[46px] items-center gap-1.5 rounded-xl bg-[#9E6B3B] px-4 text-xs font-semibold text-[#F6F0E6] transition hover:bg-[#5D3A1A] disabled:opacity-45 whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    <span>+1</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Mensajes rápidos de WhatsApp */}
+            <div className="mt-4 border-t border-[#5D3A1A]/10 pt-3.5">
+              <p className="text-[11px] font-semibold text-[#5D3A1A]/75 mb-2">
+                Enviar mensaje por WhatsApp
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'bienvenida', label: 'Bienvenida' },
+                    { id: 'cumpleanos', label: 'Cumpleaños' },
+                    { id: 'recordatorio', label: 'Te extrañamos' },
+                  ] as const
+                ).map((tpl) => (
+                  <a
+                    key={tpl.id}
+                    href={buildAdminClientWhatsAppUrl(
+                      selectedClient.celular,
+                      selectedClient.nombre,
+                      config,
+                      tpl.id
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-xl border border-[#9E6B3B]/30 bg-white/80 px-2 text-[11px] font-semibold text-[#5D3A1A] hover:bg-[#E5D7C5] whitespace-nowrap"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5 text-[#9E6B3B] shrink-0" aria-hidden="true" />
+                    <span className="truncate">{tpl.label}</span>
+                  </a>
+                ))}
+              </div>
+            </div>
+
+            {/* Corrección -1 Corazón + ID */}
+            <div className="mt-3.5 flex items-center justify-between border-t border-[#5D3A1A]/10 pt-3">
+              {!confirmRemoveHeart ? (
+                <button
+                  type="button"
+                  disabled={actionBusy || selectedClient.corazones <= 0}
+                  onClick={() => setConfirmRemoveHeart(true)}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold text-[#1E1E1E]/75 hover:bg-[#E5D7C5] disabled:opacity-40"
+                >
+                  <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>-1 Corazón</span>
+                </button>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-medium text-[#5D3A1A]">¿Restar 1?</span>
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={() => void handleOneStepHeart(-1)}
+                    className="min-h-[38px] rounded-xl bg-[#1E1E1E] px-3 text-xs font-semibold text-[#F6F0E6]"
+                  >
+                    Confirmar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmRemoveHeart(false)}
+                    className="min-h-[38px] rounded-xl px-2.5 text-xs font-medium text-[#5D3A1A]"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              )}
+
+              <span className="text-[11px] text-[#5D3A1A]/65 tabular-nums">ID: {selectedClient.id}</span>
+            </div>
+
+            {/* Últimos movimientos */}
+            {selectedClient.history.length > 0 && (
+              <div className="mt-3 border-t border-[#5D3A1A]/10 pt-3">
+                <p className="text-[11px] font-semibold text-[#5D3A1A]/75 mb-1.5">
+                  Actividad reciente
+                </p>
+                <ul className="divide-y divide-[#5D3A1A]/10">
+                  {selectedClient.history.slice(0, 4).map((h) => (
+                    <li key={h.id} className="flex items-center justify-between gap-2 py-2 text-xs">
+                      <span className="text-[#1E1E1E] truncate">{h.descripcion}</span>
+                      <span className="text-[#5D3A1A]/70 tabular-nums shrink-0">
+                        {formatDateTime(h.createdAt)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Escáner QR Modal */}
       <QrScannerModal

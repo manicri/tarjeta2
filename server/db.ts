@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type {
+  AdminDashboardStats,
   AuditEntry,
   BirthdayClientRecord,
   ClientAdminRecord,
@@ -74,25 +75,32 @@ db.exec(`
     services_json TEXT NOT NULL,
     admin_email TEXT NOT NULL,
     admin_pin_hash TEXT,
+    whatsapp_number TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL
   );
 `);
 
+// Safe additive migration for existing marobel.db files
+const spaConfigCols = db.prepare('PRAGMA table_info(spa_config)').all() as Array<{ name: string }>;
+if (!spaConfigCols.some((c) => c.name === 'whatsapp_number')) {
+  db.exec("ALTER TABLE spa_config ADD COLUMN whatsapp_number TEXT NOT NULL DEFAULT ''");
+}
+
 const DEFAULT_SERVICES = [
   'Uñas',
   'Cabello',
+  'Cejas/Pestañas',
   'Limpieza Facial',
   'Masaje',
-  'Cejas y Pestañas',
-  'Producto Spa',
+  'Producto',
 ];
 
 const existingConfig = db.prepare('SELECT id FROM spa_config WHERE id = 1').get();
 if (!existingConfig) {
   db.prepare(
     `INSERT INTO spa_config (
-      id, spa_name, reward_5_hearts, reward_birthday, services_json, admin_email, admin_pin_hash, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      id, spa_name, reward_5_hearts, reward_birthday, services_json, admin_email, admin_pin_hash, whatsapp_number, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     1,
     'Marobel Studio',
@@ -101,6 +109,7 @@ if (!existingConfig) {
     JSON.stringify(DEFAULT_SERVICES),
     'adridel2300@gmail.com',
     null,
+    '',
     new Date().toISOString()
   );
 }
@@ -130,6 +139,7 @@ interface ConfigRow {
   services_json: string;
   admin_email: string;
   admin_pin_hash: string | null;
+  whatsapp_number: string;
   updated_at: string;
 }
 
@@ -211,6 +221,7 @@ export function getPublicConfig(): SpaConfigPublic {
     spaName: row.spa_name,
     reward5Hearts: row.reward_5_hearts,
     rewardBirthday: row.reward_birthday,
+    whatsappNumber: row.whatsapp_number || '',
     services,
   };
 }
@@ -282,11 +293,13 @@ export function verifyAdminPin(pin: string): boolean {
 export function updateSpaConfig(input: {
   reward5Hearts: string;
   rewardBirthday: string;
+  whatsappNumber?: string;
   services: string[];
   newPin?: string;
 }): { ok: true; config: SpaConfigPublic } | { ok: false; error: string } {
   const reward5 = input.reward5Hearts.trim();
   const rewardBday = input.rewardBirthday.trim();
+  const whatsappNumber = normalizePhone(input.whatsappNumber ?? '');
   const services = input.services.map((s) => s.trim()).filter((s) => s.length > 0).slice(0, 12);
 
   if (reward5.length < 3 || reward5.length > 180) {
@@ -294,6 +307,9 @@ export function updateSpaConfig(input: {
   }
   if (rewardBday.length < 3 || rewardBday.length > 180) {
     return { ok: false, error: 'La descripción del regalo de cumpleaños debe tener entre 3 y 180 caracteres.' };
+  }
+  if (whatsappNumber.length > 0 && (whatsappNumber.length < 7 || whatsappNumber.length > 15)) {
+    return { ok: false, error: 'El número de WhatsApp del spa debe tener entre 7 y 15 dígitos (incluye el código de país, ej. 573001234567).' };
   }
   if (services.length === 0) {
     return { ok: false, error: 'Agrega al menos un servicio disponible.' };
@@ -311,12 +327,12 @@ export function updateSpaConfig(input: {
     }
     const pinHash = hashPin(pin);
     db.prepare(
-      'UPDATE spa_config SET reward_5_hearts = ?, reward_birthday = ?, services_json = ?, admin_pin_hash = ?, updated_at = ? WHERE id = 1'
-    ).run(reward5, rewardBday, JSON.stringify(services), pinHash, now);
+      'UPDATE spa_config SET reward_5_hearts = ?, reward_birthday = ?, whatsapp_number = ?, services_json = ?, admin_pin_hash = ?, updated_at = ? WHERE id = 1'
+    ).run(reward5, rewardBday, whatsappNumber, JSON.stringify(services), pinHash, now);
   } else {
     db.prepare(
-      'UPDATE spa_config SET reward_5_hearts = ?, reward_birthday = ?, services_json = ?, updated_at = ? WHERE id = 1'
-    ).run(reward5, rewardBday, JSON.stringify(services), now);
+      'UPDATE spa_config SET reward_5_hearts = ?, reward_birthday = ?, whatsapp_number = ?, services_json = ?, updated_at = ? WHERE id = 1'
+    ).run(reward5, rewardBday, whatsappNumber, JSON.stringify(services), now);
   }
 
   return { ok: true, config: getPublicConfig() };
@@ -387,6 +403,28 @@ function getClientHistory(clienteId: string): ClientHistoryEntry[] {
   return entries.slice(0, 30);
 }
 
+function getMemberNumber(clienteId: string): number {
+  const row = db
+    .prepare(
+      `SELECT COUNT(*) AS cnt
+       FROM clientes
+       WHERE rowid <= COALESCE((SELECT rowid FROM clientes WHERE id = ?), 0)`
+    )
+    .get(clienteId) as { cnt?: number } | undefined;
+  return Math.max(1, Number(row?.cnt ?? 1));
+}
+
+function getClientLastVisitAt(clienteId: string, fallbackCreatedAt: string): string {
+  const row = db
+    .prepare(
+      `SELECT MAX(created_at) AS last_at
+       FROM movimientos
+       WHERE cliente_id = ? AND delta = 1`
+    )
+    .get(clienteId) as { last_at?: string | null } | undefined;
+  return row?.last_at || fallbackCreatedAt;
+}
+
 function toClientCardData(row: ClienteRow): ClientCardData {
   const now = new Date();
   const currentMonth = now.getMonth() + 1;
@@ -396,6 +434,7 @@ function toClientCardData(row: ClienteRow): ClientCardData {
 
   return {
     id: row.id,
+    memberNumber: getMemberNumber(row.id),
     nombre: row.nombre,
     cedula: row.cedula,
     birthDay: row.birth_day,
@@ -407,6 +446,7 @@ function toClientCardData(row: ClienteRow): ClientCardData {
     isBirthdayMonth,
     birthdayGiftAvailable: isBirthdayMonth && !redeemedThisYear,
     birthdayGiftRedeemedThisYear: isBirthdayMonth && redeemedThisYear,
+    lastVisitAt: getClientLastVisitAt(row.id, row.created_at),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     history: getClientHistory(row.id),
@@ -447,7 +487,7 @@ export function listClientsAdmin(search: string): ClientAdminRecord[] {
   const q = search.trim();
   let rows: ClienteRow[];
   if (!q) {
-    rows = db.prepare('SELECT * FROM clientes ORDER BY updated_at DESC LIMIT 80').all() as unknown as ClienteRow[];
+    rows = db.prepare('SELECT * FROM clientes ORDER BY updated_at DESC LIMIT 250').all() as unknown as ClienteRow[];
   } else {
     const likeName = `%${q}%`;
     const likeCedula = `%${normalizeCedula(q) || q}%`;
@@ -459,11 +499,35 @@ export function listClientsAdmin(search: string): ClientAdminRecord[] {
             OR cedula LIKE ?
             OR celular LIKE ?
          ORDER BY updated_at DESC
-         LIMIT 50`
+         LIMIT 100`
       )
       .all(likeName, likeCedula, likePhone) as unknown as ClienteRow[];
   }
   return rows.map(toClientAdminRecord);
+}
+
+export function getAdminDashboardStats(): AdminDashboardStats {
+  const now = new Date();
+  const currentMonth = now.getMonth() + 1;
+  const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+
+  const heartsRow = db
+    .prepare('SELECT COUNT(*) AS cnt FROM movimientos WHERE delta = 1 AND created_at >= ?')
+    .get(startOfDay) as { cnt?: number } | undefined;
+
+  const birthdaysRow = db
+    .prepare('SELECT COUNT(*) AS cnt FROM clientes WHERE birth_month = ?')
+    .get(currentMonth) as { cnt?: number } | undefined;
+
+  const rewardReadyRow = db
+    .prepare('SELECT COUNT(*) AS cnt FROM clientes WHERE corazones >= 5')
+    .get() as { cnt?: number } | undefined;
+
+  return {
+    heartsToday: Number(heartsRow?.cnt ?? 0),
+    birthdaysThisMonth: Number(birthdaysRow?.cnt ?? 0),
+    clientsWithRewardReady: Number(rewardReadyRow?.cnt ?? 0),
+  };
 }
 
 export function registerClient(input: {
@@ -768,13 +832,17 @@ export function listBirthdaysCurrentMonth(): BirthdayClientRecord[] {
 
   const rows = db
     .prepare(
-      `SELECT id, nombre, cedula, celular, birth_day, birth_month, birth_year, corazones, tarjetas_completadas, ultimo_anio_regalo_cumpleanos
-       FROM clientes
-       WHERE birth_month = ?
-       ORDER BY birth_day ASC, nombre ASC`
+      `SELECT c.id,
+              (SELECT COUNT(*) FROM clientes c2 WHERE c2.rowid <= c.rowid) AS member_number,
+              c.nombre, c.cedula, c.celular, c.birth_day, c.birth_month, c.birth_year,
+              c.corazones, c.tarjetas_completadas, c.ultimo_anio_regalo_cumpleanos
+       FROM clientes c
+       WHERE c.birth_month = ?
+       ORDER BY c.birth_day ASC, c.nombre ASC`
     )
     .all(currentMonth) as Array<{
     id: string;
+    member_number: number;
     nombre: string;
     cedula: string;
     celular: string;
@@ -788,6 +856,7 @@ export function listBirthdaysCurrentMonth(): BirthdayClientRecord[] {
 
   return rows.map((r) => ({
     id: r.id,
+    memberNumber: Math.max(1, Number(r.member_number ?? 1)),
     nombre: r.nombre,
     cedula: r.cedula,
     celular: r.celular,

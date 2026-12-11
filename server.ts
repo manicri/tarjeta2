@@ -9,6 +9,7 @@ import {
   claimInitialPin,
   findClientPublicByQuery,
   getAdminAuthMeta,
+  getAdminDashboardStats,
   getClientAdminById,
   getClientPublicById,
   getPublicConfig,
@@ -393,7 +394,7 @@ async function startServer(): Promise<void> {
 
   app.get('/api/admin/clients', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
     const q = typeof req.query.q === 'string' ? req.query.q : '';
-    res.json({ clients: listClientsAdmin(q) });
+    res.json({ clients: listClientsAdmin(q), stats: getAdminDashboardStats() });
   });
 
   app.get('/api/admin/clients/:id', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
@@ -512,12 +513,13 @@ async function startServer(): Promise<void> {
     const body = req.body ?? {};
     const reward5Hearts = typeof body.reward5Hearts === 'string' ? body.reward5Hearts : '';
     const rewardBirthday = typeof body.rewardBirthday === 'string' ? body.rewardBirthday : '';
+    const whatsappNumber = typeof body.whatsappNumber === 'string' ? body.whatsappNumber : '';
     const services = Array.isArray(body.services)
       ? body.services.filter((s: unknown): s is string => typeof s === 'string')
       : [];
     const newPin = typeof body.newPin === 'string' ? body.newPin : undefined;
 
-    const result = updateSpaConfig({ reward5Hearts, rewardBirthday, services, newPin });
+    const result = updateSpaConfig({ reward5Hearts, rewardBirthday, whatsappNumber, services, newPin });
     if (!result.ok) {
       res.status(400).json({ error: result.error });
       return;
