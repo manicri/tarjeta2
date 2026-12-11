@@ -37,7 +37,16 @@ export default function App() {
 
   useEffect(() => {
     void fetchConfig();
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
     const source = new EventSource('/api/events');
+    source.addEventListener('serverless', () => {
+      source.close();
+      if (!pollTimer) {
+        pollTimer = setInterval(() => {
+          void fetchConfig();
+        }, 30000);
+      }
+    });
     source.addEventListener('config_updated', (event) => {
       try {
         const parsed = JSON.parse((event as MessageEvent).data) as { config?: SpaConfigPublic };
@@ -50,6 +59,7 @@ export default function App() {
     });
     return () => {
       source.close();
+      if (pollTimer) clearInterval(pollTimer);
     };
   }, [fetchConfig]);
 

@@ -190,15 +190,25 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
     [triggerCelebrationIfNeeded]
   );
 
-  // Real-time SSE listener for the active client card
+  // Real-time SSE listener for the active client card (with serverless polling fallback)
   useEffect(() => {
     if (!client?.id) return;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
     const source = new EventSource(`/api/events?clientId=${encodeURIComponent(client.id)}`);
+    source.addEventListener('serverless', () => {
+      source.close();
+      if (!pollTimer) {
+        pollTimer = setInterval(() => {
+          void refreshClientById(client.id);
+        }, 10000);
+      }
+    });
     source.addEventListener('client_updated', () => {
       void refreshClientById(client.id);
     });
     return () => {
       source.close();
+      if (pollTimer) clearInterval(pollTimer);
     };
   }, [client?.id, refreshClientById]);
 

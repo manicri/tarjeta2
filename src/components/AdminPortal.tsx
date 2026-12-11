@@ -148,8 +148,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     let active = true;
     setAuthLoading(true);
     fetch('/api/admin/auth-status')
-      .then((r) => r.json())
-      .then((data: AdminAuthStatus) => {
+      .then(async (r) => {
+        const data = (await r.json()) as AdminAuthStatus & { error?: string };
+        if (!r.ok) {
+          if (active) setAuthError(data.error || 'No pudimos verificar el estado de acceso.');
+          return;
+        }
         if (active) setAuthStatus(data);
       })
       .catch(() => {
@@ -255,17 +259,26 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     }
   }, [activeTab, adminToken, auditFilter, loadAudit, loadBirthdays, loadClients, searchQuery]);
 
-  // Real-time SSE updates
+  // Real-time SSE updates (with serverless polling fallback)
   useEffect(() => {
     if (!adminToken) return;
-    const source = new EventSource('/api/events');
-    source.addEventListener('clients_changed', () => {
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
+    const refreshActiveTab = () => {
       if (activeTab === 'clientes') void loadClients(searchQuery);
       if (activeTab === 'cumpleanos') void loadBirthdays();
       if (activeTab === 'auditoria') void loadAudit(auditFilter);
+    };
+    const source = new EventSource('/api/events');
+    source.addEventListener('serverless', () => {
+      source.close();
+      if (!pollTimer) {
+        pollTimer = setInterval(refreshActiveTab, 15000);
+      }
     });
+    source.addEventListener('clients_changed', refreshActiveTab);
     return () => {
       source.close();
+      if (pollTimer) clearInterval(pollTimer);
     };
   }, [activeTab, adminToken, auditFilter, loadAudit, loadBirthdays, loadClients, searchQuery]);
 
