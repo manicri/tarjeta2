@@ -95,9 +95,9 @@ export default function App() {
             className="inline-flex items-center gap-2.5 font-display text-xl sm:text-2xl font-semibold tracking-tight text-[#5D3A1A] whitespace-nowrap shrink-0 focus:outline-none"
           >
             <img
-              src="/logo-marobel.png?v=3"
+              src="/logo-marobel.png?v=4"
               alt={`Logo ${config.spaName}`}
-              className="h-8 w-8 sm:h-9 sm:w-9 rounded-lg object-cover ring-1 ring-[#5D3A1A]/25 shadow-xs shrink-0"
+              className="h-8 w-8 sm:h-9 sm:w-9 object-contain shrink-0"
             />
             <span>{config.spaName}</span>
           </button>
