@@ -92,9 +92,14 @@ export default function App() {
           <button
             type="button"
             onClick={() => setMode('client')}
-            className="font-display text-2xl font-semibold tracking-tight text-[#5D3A1A] whitespace-nowrap shrink-0 focus:outline-none"
+            className="inline-flex items-center gap-2.5 font-display text-xl sm:text-2xl font-semibold tracking-tight text-[#5D3A1A] whitespace-nowrap shrink-0 focus:outline-none"
           >
-            {config.spaName}
+            <img
+              src="/logo-marobel.png?v=3"
+              alt={`Logo ${config.spaName}`}
+              className="h-8 w-8 sm:h-9 sm:w-9 rounded-lg object-cover ring-1 ring-[#5D3A1A]/25 shadow-xs shrink-0"
+            />
+            <span>{config.spaName}</span>
           </button>
 
           <div className="flex items-center gap-2.5 shrink-0">
