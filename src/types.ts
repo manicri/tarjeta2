@@ -4,6 +4,9 @@ export interface SpaConfigPublic {
   rewardBirthday: string;
   whatsappNumber: string;
   services: string[];
+  whatsappTemplateWelcome: string;
+  whatsappTemplateBirthday: string;
+  whatsappTemplateReminder: string;
 }
 
 export interface ClientHistoryEntry {

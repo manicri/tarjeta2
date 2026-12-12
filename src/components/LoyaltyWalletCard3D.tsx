@@ -1,4 +1,4 @@
-import { Crown, Gift, Heart, RotateCw, Sparkles } from 'lucide-react';
+import { Crown, Gift, Heart, RotateCw } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import QRCode from 'qrcode';
 import React, { useEffect, useState } from 'react';
@@ -14,11 +14,11 @@ function getMotivationalMessage(hearts: number): string {
   if (hearts <= 0) {
     return 'Suma tu primer corazón en tu próxima visita.';
   }
-  if (hearts < 4) {
-    const remaining = 5 - hearts;
+  if (hearts < 9) {
+    const remaining = 10 - hearts;
     return `¡Te faltan ${remaining} corazones para tu premio!`;
   }
-  if (hearts === 4) {
+  if (hearts === 9) {
     return '¡Solo te falta 1 corazón para tu premio!';
   }
   return '¡Tarjeta completa! Muestra tu QR para reclamar.';
@@ -54,7 +54,7 @@ export const LoyaltyWalletCard3D: React.FC<LoyaltyWalletCard3DProps> = ({ client
 
   const tier = getLoyaltyTier(client.tarjetasCompletadas);
   const memberCode = formatMemberNumber(client.memberNumber);
-  const rewardUnlocked = client.corazones >= 5;
+  const rewardUnlocked = client.corazones >= 10;
 
   useEffect(() => {
     let active = true;
@@ -105,7 +105,7 @@ export const LoyaltyWalletCard3D: React.FC<LoyaltyWalletCard3DProps> = ({ client
         }
       >
         <motion.div
-          className="card-preserve-3d relative w-full h-[228px] sm:h-[252px]"
+          className="card-preserve-3d relative w-full h-[238px] sm:h-[262px]"
           whileTap={shouldReduceMotion ? undefined : { scale: 0.985 }}
           animate={{ rotateY: isFlipped ? 180 : 0 }}
           transition={
@@ -169,13 +169,13 @@ export const LoyaltyWalletCard3D: React.FC<LoyaltyWalletCard3DProps> = ({ client
                   transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
                   className="badge-gold-sheen inline-flex items-center gap-1 rounded-lg px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-[#F6F0E6] uppercase shadow-xs truncate"
                 >
-                  <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <Gift className="h-3 w-3 shrink-0" aria-hidden="true" />
                   <span>Premio Desbloqueado</span>
                 </motion.span>
               ) : (
                 <div className="flex items-center gap-2 tabular-nums text-[#5D3A1A]/85 truncate">
                   <span>
-                    <strong className="font-semibold text-[#9E6B3B]">{client.corazones}/5</strong> corazones
+                    <strong className="font-semibold text-[#9E6B3B]">{client.corazones}/10</strong> corazones
                   </span>
                   <span aria-hidden="true" className="text-[#9E6B3B]">·</span>
                   <span>
@@ -191,7 +191,7 @@ export const LoyaltyWalletCard3D: React.FC<LoyaltyWalletCard3DProps> = ({ client
             </div>
           </div>
 
-          {/* REVERSO DE LA TARJETA (5 Corazones, Premio Desbloqueado y QR Espresso) */}
+          {/* REVERSO DE LA TARJETA (10 Corazones en 2 filas, Premio Desbloqueado y QR Espresso) */}
           <div className="card-backface-hidden card-face-back absolute inset-0 flex flex-col justify-between overflow-hidden rounded-3xl border border-[#9E6B3B]/70 bg-gradient-to-br from-[#F6F0E6] via-[#EFE5D6] to-[#E5D7C5] p-3.5 sm:p-5 text-[#5D3A1A] shadow-[0_20px_42px_-18px_rgba(93,58,26,0.28)]">
             <div
               className="pointer-events-none absolute inset-2 rounded-[20px] border border-[#9E6B3B]/20"
@@ -201,7 +201,7 @@ export const LoyaltyWalletCard3D: React.FC<LoyaltyWalletCard3DProps> = ({ client
             {/* Encabezado reverso */}
             <div className="relative flex items-center justify-between gap-2">
               <p className="font-display text-base sm:text-lg font-semibold text-[#5D3A1A]">
-                Tus 5 Corazones
+                Tus 10 Corazones
               </p>
 
               {rewardUnlocked ? (
@@ -210,19 +210,19 @@ export const LoyaltyWalletCard3D: React.FC<LoyaltyWalletCard3DProps> = ({ client
                   transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
                   className="badge-gold-sheen inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-bold tracking-wider text-[#F6F0E6] uppercase shadow-xs shrink-0"
                 >
-                  <Sparkles className="h-3 w-3" aria-hidden="true" />
+                  <Gift className="h-3 w-3" aria-hidden="true" />
                   <span>Premio Desbloqueado</span>
                 </motion.span>
               ) : (
                 <span className="text-xs font-semibold tabular-nums text-[#9E6B3B]">
-                  {client.corazones} / 5
+                  {client.corazones} / 10
                 </span>
               )}
             </div>
 
-            {/* Pista de 5 corazones con transición suave */}
-            <div className="relative grid grid-cols-5 gap-1.5 sm:gap-2">
-              {[1, 2, 3, 4, 5].map((slot) => {
+            {/* Pista de 10 corazones en 2 filas de 5 */}
+            <div className="relative grid grid-cols-5 gap-1.5">
+              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((slot) => {
                 const filled = slot <= client.corazones;
                 return (
                   <motion.div
@@ -236,7 +236,7 @@ export const LoyaltyWalletCard3D: React.FC<LoyaltyWalletCard3DProps> = ({ client
                           }
                     }
                     transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-                    className={`flex h-10 sm:h-11 items-center justify-center rounded-xl border transition-all duration-300 ${
+                    className={`flex h-7 sm:h-8 items-center justify-center rounded-lg border transition-all duration-300 ${
                       filled
                         ? 'border-[#9E6B3B]/75 bg-gradient-to-br from-[#E3B8A8] to-[#E3B8A8]/70 shadow-xs'
                         : 'border-dashed border-[#9E6B3B]/35 bg-[#F6F0E6]/70'
@@ -244,7 +244,7 @@ export const LoyaltyWalletCard3D: React.FC<LoyaltyWalletCard3DProps> = ({ client
                     aria-label={`Espacio ${slot}: ${filled ? 'completado' : 'pendiente'}`}
                   >
                     <Heart
-                      className={`h-4 w-4 sm:h-5 sm:w-5 transition-all duration-300 ${
+                      className={`h-3.5 w-3.5 sm:h-4 sm:w-4 transition-all duration-300 ${
                         filled
                           ? 'fill-[#9E6B3B] text-[#5D3A1A] scale-105'
                           : 'text-[#9E6B3B]/35 scale-95'
@@ -258,18 +258,14 @@ export const LoyaltyWalletCard3D: React.FC<LoyaltyWalletCard3DProps> = ({ client
 
             {/* Mensaje motivador */}
             <p className="relative text-[11px] font-semibold text-[#5D3A1A] flex items-center gap-1.5 truncate">
-              {rewardUnlocked ? (
-                <Sparkles className="h-3.5 w-3.5 text-[#9E6B3B] shrink-0" aria-hidden="true" />
-              ) : (
-                <Gift className="h-3.5 w-3.5 text-[#9E6B3B] shrink-0" aria-hidden="true" />
-              )}
+              <Gift className="h-3.5 w-3.5 text-[#9E6B3B] shrink-0" aria-hidden="true" />
               <span className="truncate">{getMotivationalMessage(client.corazones)}</span>
             </p>
 
             {/* QR estilizado en espresso (#5D3A1A) sobre crema + Datos + Botón frente */}
             <div className="relative flex items-center justify-between gap-2.5 border-t border-[#9E6B3B]/20 pt-2">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="h-14 w-14 rounded-xl border border-[#9E6B3B]/55 bg-[#F6F0E6] p-1 shadow-xs shrink-0 flex items-center justify-center">
+                <div className="h-12 w-12 sm:h-14 sm:w-14 rounded-xl border border-[#9E6B3B]/55 bg-[#F6F0E6] p-1 shadow-xs shrink-0 flex items-center justify-center">
                   {qrDataUrl ? (
                     <img
                       src={qrDataUrl}
@@ -302,3 +298,4 @@ export const LoyaltyWalletCard3D: React.FC<LoyaltyWalletCard3DProps> = ({ client
     </div>
   );
 };
+

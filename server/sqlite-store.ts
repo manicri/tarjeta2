@@ -14,6 +14,9 @@ import type {
 import {
   buildHistoryEntries,
   DEFAULT_SERVICES,
+  DEFAULT_WHATSAPP_TEMPLATE_BIRTHDAY,
+  DEFAULT_WHATSAPP_TEMPLATE_REMINDER,
+  DEFAULT_WHATSAPP_TEMPLATE_WELCOME,
   formatFechaNacimiento,
   hashPin,
   mapRawClientToCardData,
@@ -33,6 +36,9 @@ interface ConfigRow {
   admin_email: string;
   admin_pin_hash: string | null;
   whatsapp_number: string;
+  whatsapp_template_welcome: string | null;
+  whatsapp_template_birthday: string | null;
+  whatsapp_template_reminder: string | null;
   updated_at: string;
 }
 
@@ -57,7 +63,7 @@ async function getDb(): Promise<DatabaseSyncType> {
       birth_day INTEGER NOT NULL CHECK (birth_day >= 1 AND birth_day <= 31),
       birth_month INTEGER NOT NULL CHECK (birth_month >= 1 AND birth_month <= 12),
       birth_year INTEGER,
-      corazones INTEGER NOT NULL DEFAULT 0 CHECK (corazones >= 0 AND corazones <= 5),
+      corazones INTEGER NOT NULL DEFAULT 0 CHECK (corazones >= 0 AND corazones <= 10),
       tarjetas_completadas INTEGER NOT NULL DEFAULT 0 CHECK (tarjetas_completadas >= 0),
       ultimo_anio_regalo_cumpleanos INTEGER,
       last_heart_awarded_at INTEGER NOT NULL DEFAULT 0,
@@ -73,7 +79,7 @@ async function getDb(): Promise<DatabaseSyncType> {
       cliente_nombre TEXT NOT NULL,
       delta INTEGER NOT NULL CHECK (delta IN (-1, 1)),
       servicio TEXT,
-      corazones_despues INTEGER NOT NULL CHECK (corazones_despues >= 0 AND corazones_despues <= 5),
+      corazones_despues INTEGER NOT NULL CHECK (corazones_despues >= 0 AND corazones_despues <= 10),
       nota TEXT,
       admin_actor TEXT NOT NULL,
       created_at TEXT NOT NULL
@@ -106,6 +112,9 @@ async function getDb(): Promise<DatabaseSyncType> {
       admin_email TEXT NOT NULL,
       admin_pin_hash TEXT,
       whatsapp_number TEXT NOT NULL DEFAULT '',
+      whatsapp_template_welcome TEXT NOT NULL DEFAULT '',
+      whatsapp_template_birthday TEXT NOT NULL DEFAULT '',
+      whatsapp_template_reminder TEXT NOT NULL DEFAULT '',
       updated_at TEXT NOT NULL
     );
   `);
@@ -114,13 +123,22 @@ async function getDb(): Promise<DatabaseSyncType> {
   if (!spaConfigCols.some((c) => c.name === 'whatsapp_number')) {
     db.exec("ALTER TABLE spa_config ADD COLUMN whatsapp_number TEXT NOT NULL DEFAULT ''");
   }
+  if (!spaConfigCols.some((c) => c.name === 'whatsapp_template_welcome')) {
+    db.exec(`ALTER TABLE spa_config ADD COLUMN whatsapp_template_welcome TEXT NOT NULL DEFAULT '${DEFAULT_WHATSAPP_TEMPLATE_WELCOME}'`);
+  }
+  if (!spaConfigCols.some((c) => c.name === 'whatsapp_template_birthday')) {
+    db.exec(`ALTER TABLE spa_config ADD COLUMN whatsapp_template_birthday TEXT NOT NULL DEFAULT '${DEFAULT_WHATSAPP_TEMPLATE_BIRTHDAY}'`);
+  }
+  if (!spaConfigCols.some((c) => c.name === 'whatsapp_template_reminder')) {
+    db.exec(`ALTER TABLE spa_config ADD COLUMN whatsapp_template_reminder TEXT NOT NULL DEFAULT '${DEFAULT_WHATSAPP_TEMPLATE_REMINDER}'`);
+  }
 
   const existingConfig = db.prepare('SELECT id FROM spa_config WHERE id = 1').get();
   if (!existingConfig) {
     db.prepare(
       `INSERT INTO spa_config (
-        id, spa_name, reward_5_hearts, reward_birthday, services_json, admin_email, admin_pin_hash, whatsapp_number, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        id, spa_name, reward_5_hearts, reward_birthday, services_json, admin_email, admin_pin_hash, whatsapp_number, whatsapp_template_welcome, whatsapp_template_birthday, whatsapp_template_reminder, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       1,
       'Marobel Studio',
@@ -130,6 +148,9 @@ async function getDb(): Promise<DatabaseSyncType> {
       'adridel2300@gmail.com',
       null,
       '',
+      DEFAULT_WHATSAPP_TEMPLATE_WELCOME,
+      DEFAULT_WHATSAPP_TEMPLATE_BIRTHDAY,
+      DEFAULT_WHATSAPP_TEMPLATE_REMINDER,
       new Date().toISOString()
     );
   }
@@ -231,6 +252,9 @@ export async function getPublicConfig(): Promise<SpaConfigPublic> {
     rewardBirthday: row.reward_birthday,
     whatsappNumber: row.whatsapp_number || '',
     services,
+    whatsappTemplateWelcome: row.whatsapp_template_welcome || DEFAULT_WHATSAPP_TEMPLATE_WELCOME,
+    whatsappTemplateBirthday: row.whatsapp_template_birthday || DEFAULT_WHATSAPP_TEMPLATE_BIRTHDAY,
+    whatsappTemplateReminder: row.whatsapp_template_reminder || DEFAULT_WHATSAPP_TEMPLATE_REMINDER,
   };
 }
 
@@ -291,16 +315,22 @@ export async function updateSpaConfig(input: {
   reward5Hearts: string;
   rewardBirthday: string;
   whatsappNumber?: string;
+  whatsappTemplateWelcome?: string;
+  whatsappTemplateBirthday?: string;
+  whatsappTemplateReminder?: string;
   services: string[];
   newPin?: string;
 }): Promise<{ ok: true; config: SpaConfigPublic } | { ok: false; error: string }> {
   const reward5 = input.reward5Hearts.trim();
   const rewardBday = input.rewardBirthday.trim();
   const whatsappNumber = normalizePhone(input.whatsappNumber ?? '');
+  const whatsappTemplateWelcome = (input.whatsappTemplateWelcome ?? '').trim() || DEFAULT_WHATSAPP_TEMPLATE_WELCOME;
+  const whatsappTemplateBirthday = (input.whatsappTemplateBirthday ?? '').trim() || DEFAULT_WHATSAPP_TEMPLATE_BIRTHDAY;
+  const whatsappTemplateReminder = (input.whatsappTemplateReminder ?? '').trim() || DEFAULT_WHATSAPP_TEMPLATE_REMINDER;
   const services = input.services.map((s) => s.trim()).filter((s) => s.length > 0).slice(0, 12);
 
   if (reward5.length < 3 || reward5.length > 180) {
-    return { ok: false, error: 'La descripción del premio de 5 corazones debe tener entre 3 y 180 caracteres.' };
+    return { ok: false, error: 'La descripción del premio de 10 corazones debe tener entre 3 y 180 caracteres.' };
   }
   if (rewardBday.length < 3 || rewardBday.length > 180) {
     return { ok: false, error: 'La descripción del regalo de cumpleaños debe tener entre 3 y 180 caracteres.' };
@@ -308,7 +338,7 @@ export async function updateSpaConfig(input: {
   if (whatsappNumber.length > 0 && (whatsappNumber.length < 7 || whatsappNumber.length > 15)) {
     return {
       ok: false,
-      error: 'El número de WhatsApp del spa debe tener entre 7 y 15 dígitos (incluye el código de país, ej. 573001234567).',
+      error: 'El número de WhatsApp del spa debe tener entre 7 y 15 dígitos (incluye el código de país, ej. 593991234567).',
     };
   }
   if (services.length === 0) {
@@ -328,12 +358,12 @@ export async function updateSpaConfig(input: {
     }
     const pinHash = hashPin(pin);
     db.prepare(
-      'UPDATE spa_config SET reward_5_hearts = ?, reward_birthday = ?, whatsapp_number = ?, services_json = ?, admin_pin_hash = ?, updated_at = ? WHERE id = 1'
-    ).run(reward5, rewardBday, whatsappNumber, JSON.stringify(services), pinHash, now);
+      'UPDATE spa_config SET reward_5_hearts = ?, reward_birthday = ?, whatsapp_number = ?, whatsapp_template_welcome = ?, whatsapp_template_birthday = ?, whatsapp_template_reminder = ?, services_json = ?, admin_pin_hash = ?, updated_at = ? WHERE id = 1'
+    ).run(reward5, rewardBday, whatsappNumber, whatsappTemplateWelcome, whatsappTemplateBirthday, whatsappTemplateReminder, JSON.stringify(services), pinHash, now);
   } else {
     db.prepare(
-      'UPDATE spa_config SET reward_5_hearts = ?, reward_birthday = ?, whatsapp_number = ?, services_json = ?, updated_at = ? WHERE id = 1'
-    ).run(reward5, rewardBday, whatsappNumber, JSON.stringify(services), now);
+      'UPDATE spa_config SET reward_5_hearts = ?, reward_birthday = ?, whatsapp_number = ?, whatsapp_template_welcome = ?, whatsapp_template_birthday = ?, whatsapp_template_reminder = ?, services_json = ?, updated_at = ? WHERE id = 1'
+    ).run(reward5, rewardBday, whatsappNumber, whatsappTemplateWelcome, whatsappTemplateBirthday, whatsappTemplateReminder, JSON.stringify(services), now);
   }
 
   return { ok: true, config: await getPublicConfig() };
@@ -403,7 +433,7 @@ export async function getAdminDashboardStats(): Promise<AdminDashboardStats> {
     .get(currentMonth) as { cnt?: number } | undefined;
 
   const rewardReadyRow = db
-    .prepare('SELECT COUNT(*) AS cnt FROM clientes WHERE corazones >= 5')
+    .prepare('SELECT COUNT(*) AS cnt FROM clientes WHERE corazones >= 10')
     .get() as { cnt?: number } | undefined;
 
   return {
@@ -557,11 +587,11 @@ export async function adjustClientHearts(
           status: 429,
         };
       }
-      if (client.corazones >= 5) {
+      if (client.corazones >= 10) {
         db.exec('ROLLBACK');
         return {
           ok: false,
-          error: 'La tarjeta ya tiene 5/5 corazones. Canjea el premio primero para iniciar una nueva tarjeta.',
+          error: 'La tarjeta ya tiene 10/10 corazones. Canjea el premio primero para iniciar una nueva tarjeta.',
           status: 400,
         };
       }
@@ -619,9 +649,9 @@ export async function redeemFiveHeartsReward(
       db.exec('ROLLBACK');
       return { ok: false, error: 'Clienta no encontrada.', status: 404 };
     }
-    if (client.corazones < 5) {
+    if (client.corazones < 10) {
       db.exec('ROLLBACK');
-      return { ok: false, error: 'La clienta debe tener 5/5 corazones para canjear el premio.', status: 400 };
+      return { ok: false, error: 'La clienta debe tener 10/10 corazones para canjear el premio.', status: 400 };
     }
 
     const nextCompleted = client.tarjetas_completadas + 1;

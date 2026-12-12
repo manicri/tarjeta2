@@ -15,7 +15,6 @@ import {
   Search,
   Settings,
   ShieldCheck,
-  Sparkles,
   UserPlus,
   Users,
   X,
@@ -33,6 +32,7 @@ import {
   buildAdminClientWhatsAppUrl,
   daysSinceDate,
   formatMemberNumber,
+  formatNombreYPrimerApellido,
   getLoyaltyTier,
   type AdminWhatsAppTemplate,
 } from '../utils/loyalty';
@@ -133,6 +133,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [cfgRewardBirthday, setCfgRewardBirthday] = useState(config.rewardBirthday);
   const [cfgWhatsappNumber, setCfgWhatsappNumber] = useState(config.whatsappNumber || '');
   const [cfgServicesText, setCfgServicesText] = useState(config.services.join(', '));
+  const [cfgTplWelcome, setCfgTplWelcome] = useState(config.whatsappTemplateWelcome || '');
+  const [cfgTplBirthday, setCfgTplBirthday] = useState(config.whatsappTemplateBirthday || '');
+  const [cfgTplReminder, setCfgTplReminder] = useState(config.whatsappTemplateReminder || '');
   const [cfgNewPin, setCfgNewPin] = useState('');
   const [cfgSaving, setCfgSaving] = useState(false);
   const [cfgNotice, setCfgNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -142,6 +145,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     setCfgRewardBirthday(config.rewardBirthday);
     setCfgWhatsappNumber(config.whatsappNumber || '');
     setCfgServicesText(config.services.join(', '));
+    setCfgTplWelcome(config.whatsappTemplateWelcome || '');
+    setCfgTplBirthday(config.whatsappTemplateBirthday || '');
+    setCfgTplReminder(config.whatsappTemplateReminder || '');
   }, [config]);
 
   useEffect(() => {
@@ -284,7 +290,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
   const filteredClients = useMemo(() => {
     if (clientFilter === 'premio_listo') {
-      return clients.filter((c) => c.corazones >= 5);
+      return clients.filter((c) => c.corazones >= 10);
     }
     if (clientFilter === 'te_extranamos') {
       return clients.filter((c) => daysSinceDate(c.lastVisitAt) > 30);
@@ -399,12 +405,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         setCustomService('');
         setActionFeedback({
           type: 'ok',
-          text: `+1 corazón (${servicioFinal}) · Total ${data.client.corazones}/5.`,
+          text: `+1 corazón (${servicioFinal}) · Total ${data.client.corazones}/10.`,
         });
       } else {
         setActionFeedback({
           type: 'ok',
-          text: `-1 corazón ajustado (${data.client.corazones}/5).`,
+          text: `-1 corazón ajustado (${data.client.corazones}/10).`,
         });
       }
       void loadClients(searchQuery);
@@ -416,7 +422,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   };
 
   const handleRedeemReward = async () => {
-    if (!selectedClient || actionBusy || selectedClient.corazones < 5) return;
+    if (!selectedClient || actionBusy || selectedClient.corazones < 10) return;
     setActionBusy(true);
     setActionFeedback(null);
     try {
@@ -431,7 +437,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       setSelectedClient(data.client);
       setActionFeedback({
         type: 'ok',
-        text: `¡Premio canjeado! Tarjeta reiniciada a 0/5 (${data.client.tarjetasCompletadas} completadas).`,
+        text: `¡Premio canjeado! Tarjeta reiniciada a 0/10 (${data.client.tarjetasCompletadas} completadas).`,
       });
       void loadClients(searchQuery);
     } catch {
@@ -546,6 +552,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           reward5Hearts: cfgReward5,
           rewardBirthday: cfgRewardBirthday,
           whatsappNumber: cfgWhatsappNumber,
+          whatsappTemplateWelcome: cfgTplWelcome,
+          whatsappTemplateBirthday: cfgTplBirthday,
+          whatsappTemplateReminder: cfgTplReminder,
           services,
           newPin: cfgNewPin.trim() || undefined,
         }),
@@ -786,9 +795,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             >
               <div className="flex items-center justify-between gap-2">
                 <p className="text-[11px] sm:text-xs font-medium text-[#5D3A1A]/75 leading-tight">
-                  Premio listo
+                  Premio listo (10/10)
                 </p>
-                <Sparkles className="h-4 w-4 text-[#9E6B3B] shrink-0" aria-hidden="true" />
+                <Gift className="h-4 w-4 text-[#9E6B3B] shrink-0" aria-hidden="true" />
               </div>
               <p className="mt-2 font-display text-2xl sm:text-4xl font-semibold text-[#5D3A1A] tabular-nums">
                 {stats.clientsWithRewardReady}
@@ -837,7 +846,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             {(
               [
                 { id: 'todas', label: 'Todas las clientas' },
-                { id: 'premio_listo', label: 'Premio listo (5/5)' },
+                { id: 'premio_listo', label: 'Premio listo (10/10)' },
                 { id: 'te_extranamos', label: 'Te extrañamos (+30 días)' },
               ] as const
             ).map((f) => {
@@ -854,7 +863,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   }`}
                 >
                   {f.id === 'te_extranamos' && <Clock className="h-3.5 w-3.5" aria-hidden="true" />}
-                  {f.id === 'premio_listo' && <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />}
+                  {f.id === 'premio_listo' && <Gift className="h-3.5 w-3.5" aria-hidden="true" />}
                   <span>{f.label}</span>
                 </button>
               );
@@ -871,7 +880,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   {clientFilter === 'te_extranamos'
                     ? '¡Excelente! No tienes clientas con más de 30 días sin visitarte.'
                     : clientFilter === 'premio_listo'
-                      ? 'No hay clientas con 5/5 corazones pendientes por canjear.'
+                      ? 'No hay clientas con 10/10 corazones pendientes por canjear.'
                       : searchQuery
                         ? 'No hay clientas que coincidan con tu búsqueda.'
                         : 'Aún no hay clientas registradas.'}
@@ -947,7 +956,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         <div className="text-right shrink-0 tabular-nums">
                           <span className="inline-flex items-center gap-1 text-sm font-semibold text-[#5D3A1A]">
                             <Heart className="h-3.5 w-3.5 fill-[#E3B8A8] text-[#9E6B3B]" aria-hidden="true" />
-                            {item.corazones}/5
+                            {item.corazones}/10
                           </span>
                           <p className="text-[11px] text-[#5D3A1A]/65">
                             {item.tarjetasCompletadas} compl.
@@ -1138,13 +1147,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             {entry.delta > 0 ? '+1 corazón' : '-1 corazón'}
                             {entry.servicio ? ` · ${entry.servicio}` : ''}
                             {entry.nota ? ` · ${entry.nota}` : ''}
-                            {` · Quedó en ${entry.corazonesDespues}/5`}
+                            {` · Quedó en ${entry.corazonesDespues}/10`}
                           </p>
                         ) : (
                           <p className="text-xs text-[#1E1E1E]/85 mt-0.5">
                             {entry.tipo === 'regalo_cumpleanos'
                               ? `Regalo de cumpleaños ${entry.anio}`
-                              : `Premio 5 corazones (Tarjeta #${entry.tarjetasCompletadasDespues})`}
+                              : `Premio 10 corazones (Tarjeta #${entry.tarjetasCompletadasDespues})`}
                             {` · ${entry.descripcionPremio}`}
                           </p>
                         )}
@@ -1176,7 +1185,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             <form onSubmit={handleSaveConfig} className="mt-6 space-y-4">
               <div>
                 <label htmlFor="cfg-reward5" className="block text-xs font-semibold text-[#5D3A1A] mb-1.5">
-                  Premio al completar 5 corazones
+                  Premio al completar 10 corazones
                 </label>
                 <input
                   id="cfg-reward5"
@@ -1234,6 +1243,54 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   onChange={(e) => setCfgServicesText(e.target.value)}
                   className="min-h-[46px] w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 px-3.5 text-sm text-[#1E1E1E] focus:border-[#5D3A1A] focus:outline-none"
                 />
+              </div>
+
+              <div className="space-y-4 pt-2 border-t border-[#5D3A1A]/12">
+                <p className="text-xs font-bold text-[#5D3A1A] uppercase tracking-wide">
+                  Plantillas de Mensajes de WhatsApp (Personalizables)
+                </p>
+
+                <div>
+                  <label htmlFor="cfg-tpl-welcome" className="block text-xs font-semibold text-[#5D3A1A] mb-1">
+                    Plantilla: Bienvenida y Registro
+                  </label>
+                  <textarea
+                    id="cfg-tpl-welcome"
+                    rows={3}
+                    value={cfgTplWelcome}
+                    onChange={(e) => setCfgTplWelcome(e.target.value)}
+                    className="w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 p-3 text-xs sm:text-sm text-[#1E1E1E] focus:border-[#5D3A1A] focus:outline-none"
+                  />
+                  <p className="mt-1 text-[11px] text-[#5D3A1A]/70">
+                    Tokens disponibles: {`{spaName}`}, {`{nombre}`}, {`{reward}`}
+                  </p>
+                </div>
+
+                <div>
+                  <label htmlFor="cfg-tpl-bday" className="block text-xs font-semibold text-[#5D3A1A] mb-1">
+                    Plantilla: Cumpleaños del Mes
+                  </label>
+                  <textarea
+                    id="cfg-tpl-bday"
+                    rows={3}
+                    value={cfgTplBirthday}
+                    onChange={(e) => setCfgTplBirthday(e.target.value)}
+                    className="w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 p-3 text-xs sm:text-sm text-[#1E1E1E] focus:border-[#5D3A1A] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="cfg-tpl-reminder" className="block text-xs font-semibold text-[#5D3A1A] mb-1">
+                    Plantilla: Te extrañamos / Recordatorio de visita
+                  </label>
+                  <textarea
+                    id="cfg-tpl-reminder"
+                    rows={3}
+                    value={cfgTplReminder}
+                    onChange={(e) => setCfgTplReminder(e.target.value)}
+                    className="w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 p-3 text-xs sm:text-sm text-[#1E1E1E] focus:border-[#5D3A1A] focus:outline-none"
+                  />
+                </div>
               </div>
 
               {!authStatus?.envPinActive && (
@@ -1356,7 +1413,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   id="selected-client-sheet-title"
                   className="mt-0.5 font-display text-2xl sm:text-3xl font-semibold text-[#5D3A1A] break-words"
                 >
-                  {selectedClient.nombre}
+                  {formatNombreYPrimerApellido(selectedClient.nombre)}
                 </h2>
                 <p className="mt-0.5 text-xs text-[#5D3A1A]/80 tabular-nums">
                   C.C. {selectedClient.cedula} · Cel. {selectedClient.celular} · Cumple {selectedClient.fechaNacimientoLabel}
@@ -1422,28 +1479,28 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               </div>
             )}
 
-            {/* Barra de 5 Corazones */}
+            {/* Barra de 10 Corazones */}
             <div className="mt-4 rounded-2xl border border-[#9E6B3B]/25 bg-white/80 p-3.5">
               <div className="flex items-center justify-between text-xs font-semibold text-[#5D3A1A] mb-2.5">
                 <span>Progreso de tarjeta</span>
                 <span className="tabular-nums text-[#9E6B3B]">
-                  {selectedClient.corazones}/5 corazones · {selectedClient.tarjetasCompletadas} compl.
+                  {selectedClient.corazones}/10 corazones · {selectedClient.tarjetasCompletadas} compl.
                 </span>
               </div>
-              <div className="grid grid-cols-5 gap-2">
-                {[1, 2, 3, 4, 5].map((n) => {
+              <div className="grid grid-cols-5 gap-1.5">
+                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => {
                   const filled = n <= selectedClient.corazones;
                   return (
                     <div
                       key={n}
-                      className={`flex h-11 items-center justify-center rounded-xl border transition-all duration-200 ${
+                      className={`flex h-9 items-center justify-center rounded-xl border transition-all duration-200 ${
                         filled
                           ? 'border-[#9E6B3B]/65 bg-[#E3B8A8]/70'
                           : 'border-dashed border-[#9E6B3B]/30 bg-[#F6F0E6]/60'
                       }`}
                     >
                       <Heart
-                        className={`h-5 w-5 transition-transform ${
+                        className={`h-4 w-4 transition-transform ${
                           filled ? 'fill-[#9E6B3B] text-[#5D3A1A] scale-105' : 'text-[#9E6B3B]/30'
                         }`}
                         aria-hidden="true"
@@ -1466,12 +1523,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               </div>
             )}
 
-            {/* Canje de Premio 5/5 o Botonera Táctil de Servicios en 1 Paso */}
-            {selectedClient.corazones >= 5 ? (
+            {/* Canje de Premio 10/10 o Botonera Táctil de Servicios en 1 Paso */}
+            {selectedClient.corazones >= 10 ? (
               <div className="mt-4 space-y-3 rounded-2xl border border-[#9E6B3B]/55 bg-white/90 p-4">
                 <div className="flex items-center gap-2">
                   <span className="badge-gold-sheen inline-flex items-center gap-1 rounded-lg px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-[#F6F0E6] uppercase">
-                    <Sparkles className="h-3 w-3" aria-hidden="true" />
+                    <Gift className="h-3 w-3" aria-hidden="true" />
                     <span>Premio Desbloqueado</span>
                   </span>
                 </div>
@@ -1484,8 +1541,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   onClick={() => void handleRedeemReward()}
                   className="inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-[#5D3A1A] px-4 text-sm font-semibold text-[#F6F0E6] shadow-sm transition hover:bg-[#1E1E1E] disabled:opacity-50"
                 >
-                  <Sparkles className="h-4 w-4" aria-hidden="true" />
-                  <span>Canjear Premio (Reiniciar a 0/5)</span>
+                  <Gift className="h-4 w-4" aria-hidden="true" />
+                  <span>Canjear Premio (Reiniciar a 0/10)</span>
                 </button>
               </div>
             ) : (

@@ -31,11 +31,34 @@ export function daysSinceDate(isoDate: string): number {
 export function normalizeWhatsAppDigits(rawPhone: string): string {
   const digits = rawPhone.replace(/[^0-9]/g, '');
   if (!digits) return '';
-  // If 10-digit mobile without country code (e.g. 3001234567), prepend Colombia 57
+  // If already starts with 593 and has correct length
+  if (digits.startsWith('593') && digits.length >= 11) {
+    return digits;
+  }
+  // Ecuador mobile 10 digits starting with 09 (e.g. 0991234567) -> 593991234567
+  if (digits.length === 10 && digits.startsWith('09')) {
+    return `593${digits.slice(1)}`;
+  }
+  // Ecuador mobile 9 digits starting with 9 (e.g. 991234567) -> 593991234567
+  if (digits.length === 9 && digits.startsWith('9')) {
+    return `593${digits}`;
+  }
+  // Generic 10 digits without country code starting with 3 (Colombia) or other
   if (digits.length === 10 && digits.startsWith('3')) {
     return `57${digits}`;
   }
   return digits;
+}
+
+export function formatNombreYPrimerApellido(nombreCompleto: string): string {
+  const parts = nombreCompleto.trim().replace(/\s+/g, ' ').split(' ');
+  if (parts.length <= 1) return parts[0] || '';
+  if (parts.length === 2) return `${parts[0]} ${parts[1]}`;
+  // For 3+ parts (e.g. Ana Maria Perez Gomez), return first name and first last name (parts[0] + parts[2] or parts[1])
+  // Let's take parts[0] and parts[1] (or parts[2] if parts[1] is a middle name like Maria).
+  // A clean approach for LatAm: if parts length >= 3, parts[0] + ' ' + parts[parts.length - 2] (penultimate is often father's last name) or parts[1].
+  // Let's use: parts[0] and parts[parts.length === 3 ? 2 : 1] or simply parts[0] + ' ' + parts[1]. Let's do parts[0] + ' ' + (parts.length >= 3 ? parts[2] : parts[1]).
+  return `${parts[0]} ${parts.length >= 3 ? parts[2] : parts[1]}`;
 }
 
 export function buildWhatsAppLink(rawPhone: string, message: string): string {
@@ -50,14 +73,14 @@ export function buildClientClaimWhatsAppUrl(
 ): string {
   const firstName = client.nombre.trim().split(/\s+/)[0] || client.nombre;
   const memberCode = formatMemberNumber(client.memberNumber);
-  const has5Hearts = client.corazones >= 5;
+  const has10Hearts = client.corazones >= 10;
   const hasBirthday = client.birthdayGiftAvailable;
 
   let benefitText = '';
-  if (has5Hearts && hasBirthday) {
-    benefitText = `tengo disponibles mi premio de 5 corazones (${config.reward5Hearts}) y mi regalo de cumpleaños (${config.rewardBirthday})`;
-  } else if (has5Hearts) {
-    benefitText = `completé mis 5 corazones y quiero reclamar mi premio: ${config.reward5Hearts}`;
+  if (has10Hearts && hasBirthday) {
+    benefitText = `tengo disponibles mi premio de 10 corazones (${config.reward5Hearts}) y mi regalo de cumpleaños (${config.rewardBirthday})`;
+  } else if (has10Hearts) {
+    benefitText = `completé mis 10 corazones y quiero reclamar mi premio: ${config.reward5Hearts}`;
   } else {
     benefitText = `estoy en mi mes de cumpleaños y quiero reclamar mi regalo especial: ${config.rewardBirthday}`;
   }
@@ -75,15 +98,20 @@ export function buildAdminClientWhatsAppUrl(
   template: AdminWhatsAppTemplate
 ): string {
   const firstName = nombre.trim().split(/\s+/)[0] || nombre;
-  let message = '';
+  let rawTemplate = '';
 
   if (template === 'cumpleanos') {
-    message = `¡Feliz cumpleaños, ${firstName}! En ${config.spaName} queremos celebrar contigo tu mes especial. Tienes disponible tu regalo de cumpleaños: ${config.rewardBirthday}. Escríbenos para agendar tu cita y consentirte.`;
+    rawTemplate = config.whatsappTemplateBirthday || '¡Feliz cumpleaños, {nombre}! En {spaName} queremos celebrar contigo tu mes especial. Tienes disponible tu regalo de cumpleaños: {reward}. Escríbenos para agendar tu cita y consentirte.';
   } else if (template === 'recordatorio') {
-    message = `Hola ${firstName}, ¡te extrañamos en ${config.spaName}! Han pasado varios días desde tu última visita y queremos invitarte a consentirte de nuevo para seguir sumando corazones en tu tarjeta de fidelidad. ¿Te agendamos una cita esta semana?`;
+    rawTemplate = config.whatsappTemplateReminder || 'Hola {nombre}, gracias por preferir {spaName}. ¡Te esperamos pronto!';
   } else {
-    message = `¡Bienvenida a ${config.spaName}, ${firstName}! Ya está activa tu tarjeta digital de fidelidad. Con cada visita sumas un corazón y al completar 5 recibes: ${config.reward5Hearts}. ¡Te esperamos pronto!`;
+    rawTemplate = config.whatsappTemplateWelcome || '¡Bienvenida a {spaName}, {nombre}! Ya está activa tu tarjeta digital de fidelidad. Con cada visita sumas un corazón y al completar 10 recibes: {reward}. ¡Te esperamos pronto!';
   }
+
+  const message = rawTemplate
+    .replace(/\{spaName\}/g, config.spaName)
+    .replace(/\{nombre\}/g, firstName)
+    .replace(/\{reward\}/g, template === 'cumpleanos' ? config.rewardBirthday : config.reward5Hearts);
 
   return buildWhatsAppLink(celular, message);
 }

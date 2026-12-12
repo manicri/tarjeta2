@@ -12,7 +12,6 @@ import {
   Search,
   Share,
   Smartphone,
-  Sparkles,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -125,7 +124,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
   const triggerCelebrationIfNeeded = useCallback((card: ClientCardData) => {
     const key = `${card.id}:${card.corazones}:${card.birthdayGiftAvailable}`;
     if (celebratedKeyRef.current === key) return;
-    if (card.corazones === 5 || card.birthdayGiftAvailable) {
+    if (card.corazones >= 10 || card.birthdayGiftAvailable) {
       celebratedKeyRef.current = key;
       fireSpaConfetti();
     }
@@ -399,19 +398,19 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
               Toca tu tarjeta para girarla y mostrar tu código QR en recepción
             </p>
 
-            {/* Premio 5 Corazones Desbloqueado */}
-            {client.corazones >= 5 && (
+            {/* Premio 10 Corazones Desbloqueado */}
+            {client.corazones >= 10 && (
               <div className="rounded-3xl border border-[#9E6B3B]/55 bg-gradient-to-br from-[#F6F0E6] to-[#E5D7C5]/80 p-4 sm:p-5 text-sm text-[#5D3A1A] shadow-xs">
                 <div className="flex items-start gap-3">
                   <div className="badge-gold-sheen flex h-10 w-10 items-center justify-center rounded-2xl text-[#F6F0E6] shrink-0">
-                    <Sparkles className="h-5 w-5" aria-hidden="true" />
+                    <Gift className="h-5 w-5" aria-hidden="true" />
                   </div>
                   <div className="min-w-0">
                     <p className="text-[11px] font-bold tracking-[0.14em] text-[#9E6B3B] uppercase">
                       Premio Desbloqueado
                     </p>
                     <p className="font-display text-xl font-semibold text-[#5D3A1A] leading-snug">
-                      ¡Completaste tus 5 corazones!
+                      ¡Completaste tus 10 corazones!
                     </p>
                     <p className="mt-1 text-xs sm:text-sm text-[#1E1E1E]/85">
                       Disfruta tu recompensa: <strong className="font-semibold text-[#5D3A1A]">{config.reward5Hearts}</strong>

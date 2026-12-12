@@ -15,7 +15,10 @@ const DEFAULT_CONFIG: SpaConfigPublic = {
   reward5Hearts: 'Servicio de Manicure Spa o 50% de descuento en tu ritual favorito',
   rewardBirthday: 'Ritual facial hidratante express de cortesía en tu mes especial',
   whatsappNumber: '',
-  services: ['Uñas', 'Cabello', 'Cejas/Pestañas', 'Limpieza Facial', 'Masaje', 'Producto'],
+  services: ['Uñas', 'Cabello', 'Cejas', 'Pestañas', 'Limpieza Facial', 'Masaje', 'Makeup'],
+  whatsappTemplateWelcome: '¡Bienvenida a {spaName}, {nombre}! Ya está activa tu tarjeta digital de fidelidad. Con cada visita sumas un corazón y al completar 10 recibes: {reward}. ¡Te esperamos pronto!',
+  whatsappTemplateBirthday: '¡Feliz cumpleaños, {nombre}! En {spaName} queremos celebrar contigo tu mes especial. Tienes disponible tu regalo de cumpleaños: {reward}. Escríbenos para agendar tu cita y consentirte.',
+  whatsappTemplateReminder: 'Hola {nombre}, gracias por preferir {spaName}. ¡Te esperamos pronto!',
 };
 
 export default function App() {

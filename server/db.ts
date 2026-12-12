@@ -21,6 +21,9 @@ export interface LoyaltyStore {
     reward5Hearts: string;
     rewardBirthday: string;
     whatsappNumber?: string;
+    whatsappTemplateWelcome?: string;
+    whatsappTemplateBirthday?: string;
+    whatsappTemplateReminder?: string;
     services: string[];
     newPin?: string;
   }) => Promise<{ ok: true; config: SpaConfigPublic } | { ok: false; error: string }>;

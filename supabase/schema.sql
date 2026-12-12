@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS public.clientes (
   birth_day SMALLINT NOT NULL CHECK (birth_day >= 1 AND birth_day <= 31),
   birth_month SMALLINT NOT NULL CHECK (birth_month >= 1 AND birth_month <= 12),
   birth_year INTEGER,
-  corazones SMALLINT NOT NULL DEFAULT 0 CHECK (corazones >= 0 AND corazones <= 5),
+  corazones SMALLINT NOT NULL DEFAULT 0 CHECK (corazones >= 0 AND corazones <= 10),
   tarjetas_completadas INTEGER NOT NULL DEFAULT 0 CHECK (tarjetas_completadas >= 0),
   ultimo_anio_regalo_cumpleanos INTEGER,
   last_heart_awarded_at BIGINT NOT NULL DEFAULT 0,
@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS public.movimientos (
   cliente_nombre TEXT NOT NULL,
   delta SMALLINT NOT NULL CHECK (delta IN (-1, 1)),
   servicio TEXT,
-  corazones_despues SMALLINT NOT NULL CHECK (corazones_despues >= 0 AND corazones_despues <= 5),
+  corazones_despues SMALLINT NOT NULL CHECK (corazones_despues >= 0 AND corazones_despues <= 10),
   nota TEXT,
   admin_actor TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -70,6 +70,9 @@ CREATE TABLE IF NOT EXISTS public.spa_config (
   services_json JSONB NOT NULL,
   admin_email TEXT NOT NULL,
   admin_pin_hash TEXT,
+  whatsapp_template_welcome TEXT NOT NULL DEFAULT '',
+  whatsapp_template_birthday TEXT NOT NULL DEFAULT '',
+  whatsapp_template_reminder TEXT NOT NULL DEFAULT '',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -82,6 +85,9 @@ INSERT INTO public.spa_config (
   services_json,
   admin_email,
   admin_pin_hash,
+  whatsapp_template_welcome,
+  whatsapp_template_birthday,
+  whatsapp_template_reminder,
   updated_at
 ) VALUES (
   1,
@@ -89,11 +95,15 @@ INSERT INTO public.spa_config (
   'Servicio de Manicure Spa o 50% de descuento en tu ritual favorito',
   'Ritual facial hidratante express de cortesía en tu mes especial',
   '',
-  '["Uñas","Cabello","Cejas/Pestañas","Limpieza Facial","Masaje","Producto"]'::jsonb,
+  '["Uñas","Cabello","Cejas","Pestañas","Limpieza Facial","Masaje","Makeup"]'::jsonb,
   'adridel2300@gmail.com',
   NULL,
+  '¡Bienvenida a {spaName}, {nombre}! Ya está activa tu tarjeta digital de fidelidad. Con cada visita sumas un corazón y al completar 10 recibes: {reward}. ¡Te esperamos pronto!',
+  '¡Feliz cumpleaños, {nombre}! En {spaName} queremos celebrar contigo tu mes especial. Tienes disponible tu regalo de cumpleaños: {reward}. Escríbenos para agendar tu cita y consentirte.',
+  'Hola {nombre}, gracias por preferir {spaName}. ¡Te esperamos pronto!',
   NOW()
-) ON CONFLICT (id) DO NOTHING;
+) ON CONFLICT (id) DO UPDATE SET
+  services_json = COALESCE(public.spa_config.services_json, '["Uñas","Cabello","Cejas","Pestañas","Limpieza Facial","Masaje","Makeup"]'::jsonb);
 
 -- Seguridad: activar RLS sin acceso directo público desde el navegador;
 -- únicamente las Netlify Functions / backend con service_role leen y escriben datos.
@@ -103,4 +113,3 @@ ALTER TABLE public.canjes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.spa_config ENABLE ROW LEVEL SECURITY;
 
 NOTIFY pgrst, 'reload schema';
-

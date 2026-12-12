@@ -618,13 +618,25 @@ export function createApiRouter(options: ApiRouterOptions): Router {
       const reward5Hearts = typeof body.reward5Hearts === 'string' ? body.reward5Hearts : '';
       const rewardBirthday = typeof body.rewardBirthday === 'string' ? body.rewardBirthday : '';
       const whatsappNumber = typeof body.whatsappNumber === 'string' ? body.whatsappNumber : '';
+      const whatsappTemplateWelcome = typeof body.whatsappTemplateWelcome === 'string' ? body.whatsappTemplateWelcome : '';
+      const whatsappTemplateBirthday = typeof body.whatsappTemplateBirthday === 'string' ? body.whatsappTemplateBirthday : '';
+      const whatsappTemplateReminder = typeof body.whatsappTemplateReminder === 'string' ? body.whatsappTemplateReminder : '';
       const services = Array.isArray(body.services)
         ? body.services.filter((s: unknown): s is string => typeof s === 'string')
         : [];
       const newPin = typeof body.newPin === 'string' ? body.newPin : undefined;
 
       const store = await getStore(requireSupabase);
-      const result = await store.updateSpaConfig({ reward5Hearts, rewardBirthday, whatsappNumber, services, newPin });
+      const result = await store.updateSpaConfig({
+        reward5Hearts,
+        rewardBirthday,
+        whatsappNumber,
+        whatsappTemplateWelcome,
+        whatsappTemplateBirthday,
+        whatsappTemplateReminder,
+        services,
+        newPin,
+      });
       if (!result.ok) {
         res.status(400).json({ error: result.error });
         return;

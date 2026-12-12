@@ -11,11 +11,21 @@ export class StoreConfigurationError extends Error {
 export const DEFAULT_SERVICES = [
   'Uñas',
   'Cabello',
-  'Cejas/Pestañas',
+  'Cejas',
+  'Pestañas',
   'Limpieza Facial',
   'Masaje',
-  'Producto',
+  'Makeup',
 ];
+
+export const DEFAULT_WHATSAPP_TEMPLATE_WELCOME =
+  '¡Bienvenida a {spaName}, {nombre}! Ya está activa tu tarjeta digital de fidelidad. Con cada visita sumas un corazón y al completar 10 recibes: {reward}. ¡Te esperamos pronto!';
+
+export const DEFAULT_WHATSAPP_TEMPLATE_BIRTHDAY =
+  '¡Feliz cumpleaños, {nombre}! En {spaName} queremos celebrar contigo tu mes especial. Tienes disponible tu regalo de cumpleaños: {reward}. Escríbenos para agendar tu cita y consentirte.';
+
+export const DEFAULT_WHATSAPP_TEMPLATE_REMINDER =
+  'Hola {nombre}, gracias por preferir {spaName}. ¡Te esperamos pronto!';
 
 export const MONTH_NAMES_ES = [
   'Enero',
@@ -131,7 +141,7 @@ export function buildHistoryEntries(
       descripcion:
         r.tipo === 'regalo_cumpleanos'
           ? `Regalo de cumpleaños ${r.anio} canjeado · ${r.descripcion_premio}`
-          : `Premio de 5 corazones canjeado · ${r.descripcion_premio}`,
+          : `Premio de 10 corazones canjeado · ${r.descripcion_premio}`,
       createdAt: r.created_at,
     })),
   ];
