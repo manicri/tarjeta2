@@ -10,13 +10,30 @@ interface QrScannerModalProps {
 
 function extractClientId(rawValue: string): string | null {
   const trimmed = rawValue.trim();
-  if (trimmed.startsWith('MAROBEL:')) {
+  if (!trimmed) return null;
+
+  // Support full URLs like https://domain/?qr=MRB-XXXX
+  if (/^https?:\/\//i.test(trimmed) || trimmed.includes('?qr=') || trimmed.includes('&qr=')) {
+    try {
+      const url = trimmed.startsWith('http') ? new URL(trimmed) : new URL(trimmed, 'https://marobel.local');
+      const qrParam = url.searchParams.get('qr')?.trim();
+      if (qrParam && /^[A-Za-z0-9_-]{4,40}$/.test(qrParam)) {
+        return qrParam;
+      }
+    } catch {
+      // Fall through to other formats
+    }
+  }
+
+  if (trimmed.toUpperCase().startsWith('MAROBEL:')) {
     const id = trimmed.slice('MAROBEL:'.length).trim();
     return /^[A-Za-z0-9_-]{4,40}$/.test(id) ? id : null;
   }
+
   if (/^MRB-[A-Za-z0-9_-]{4,32}$/i.test(trimmed)) {
     return trimmed.toUpperCase();
   }
+
   return null;
 }
 
@@ -27,8 +44,13 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const onScanSuccessRef = useRef(onScanSuccess);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [manualCode, setManualCode] = useState('');
+
+  useEffect(() => {
+    onScanSuccessRef.current = onScanSuccess;
+  }, [onScanSuccess]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -36,6 +58,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
     let stream: MediaStream | null = null;
     let rafId = 0;
     let stopped = false;
+    let lastDecodeTime = 0;
 
     const startCamera = async () => {
       setCameraError(null);
@@ -60,25 +83,30 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
         video.srcObject = stream;
         await video.play();
 
-        const scanFrame = () => {
+        const scanFrame = (now: number) => {
           if (stopped) return;
           const v = videoRef.current;
           const canvas = canvasRef.current;
-          if (v && canvas && v.readyState === v.HAVE_ENOUGH_DATA && v.videoWidth > 0) {
-            canvas.width = v.videoWidth;
-            canvas.height = v.videoHeight;
+          if (v && canvas && v.readyState === v.HAVE_ENOUGH_DATA && v.videoWidth > 0 && now - lastDecodeTime >= 110) {
+            lastDecodeTime = now;
+            const maxDim = 720;
+            const scale = Math.min(1, maxDim / Math.max(v.videoWidth, v.videoHeight));
+            const targetW = Math.max(1, Math.round(v.videoWidth * scale));
+            const targetH = Math.max(1, Math.round(v.videoHeight * scale));
+            canvas.width = targetW;
+            canvas.height = targetH;
             const ctx = canvas.getContext('2d', { willReadFrequently: true });
             if (ctx) {
-              ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
-              const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+              ctx.drawImage(v, 0, 0, targetW, targetH);
+              const imageData = ctx.getImageData(0, 0, targetW, targetH);
               const decoded = jsQR(imageData.data, imageData.width, imageData.height, {
-                inversionAttempts: 'dontInvert',
+                inversionAttempts: 'attemptBoth',
               });
               if (decoded && decoded.data) {
                 const clientId = extractClientId(decoded.data);
                 if (clientId) {
                   stopped = true;
-                  onScanSuccess(clientId);
+                  onScanSuccessRef.current(clientId);
                   return;
                 }
               }
@@ -102,7 +130,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
         stream.getTracks().forEach((t) => t.stop());
       }
     };
-  }, [isOpen, onScanSuccess]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -110,7 +138,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
     e.preventDefault();
     const id = extractClientId(manualCode) || manualCode.trim().toUpperCase();
     if (id.length >= 4) {
-      onScanSuccess(id);
+      onScanSuccessRef.current(id);
     }
   };
 

@@ -174,13 +174,55 @@ function isSameOriginPost(req: Request): boolean {
   }
 }
 
-function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+const ADMIN_COOKIE_NAME = 'marobel_adm';
+const ADMIN_COOKIE_MAX_AGE_SEC = 60 * 60 * 12;
+
+function setAdminCookie(res: Response, req: Request, token: string): void {
+  const value = encodeURIComponent(token);
+  if (isHttpsRequest(req)) {
+    res.setHeader(
+      'Set-Cookie',
+      `${ADMIN_COOKIE_NAME}=${value}; Path=/; Max-Age=${ADMIN_COOKIE_MAX_AGE_SEC}; HttpOnly; Secure; SameSite=None; Partitioned`
+    );
+  } else {
+    res.setHeader(
+      'Set-Cookie',
+      `${ADMIN_COOKIE_NAME}=${value}; Path=/; Max-Age=${ADMIN_COOKIE_MAX_AGE_SEC}; HttpOnly; SameSite=Lax`
+    );
+  }
+}
+
+function clearAdminCookie(res: Response, req: Request): void {
+  if (isHttpsRequest(req)) {
+    res.setHeader(
+      'Set-Cookie',
+      `${ADMIN_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`
+    );
+  } else {
+    res.setHeader(
+      'Set-Cookie',
+      `${ADMIN_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`
+    );
+  }
+}
+
+function extractAdminTokenFromRequest(req: Request): string | null {
   const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const t = authHeader.slice(7).trim();
+    if (t) return t;
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  const cookieToken = cookies[ADMIN_COOKIE_NAME];
+  return cookieToken ? cookieToken.trim() : null;
+}
+
+function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+  const token = extractAdminTokenFromRequest(req);
+  if (!token) {
     res.status(401).json({ error: 'Acceso restringido. Inicia sesión como administradora.' });
     return;
   }
-  const token = authHeader.slice(7).trim();
   const session = verifyAdminToken(token);
   if (!session) {
     res.status(401).json({ error: 'Tu sesión expiró. Ingresa nuevamente tu PIN.' });
@@ -385,6 +427,7 @@ export function createApiRouter(options: ApiRouterOptions): Router {
       }
       const meta = await store.getAdminAuthMeta();
       const token = signAdminToken(meta.adminEmail);
+      setAdminCookie(res, req, token);
       res.status(201).json({ token, adminEmail: meta.adminEmail });
     })
   );
@@ -427,9 +470,31 @@ export function createApiRouter(options: ApiRouterOptions): Router {
 
       loginAttempts.delete(ip);
       const token = signAdminToken(meta.adminEmail);
+      setAdminCookie(res, req, token);
       res.json({ token, adminEmail: meta.adminEmail });
     })
   );
+
+  // Admin Session Check & Logout
+  router.get('/admin/session', (req: Request, res: Response) => {
+    const token = extractAdminTokenFromRequest(req);
+    if (!token) {
+      res.json({ authenticated: false });
+      return;
+    }
+    const session = verifyAdminToken(token);
+    if (!session) {
+      clearAdminCookie(res, req);
+      res.json({ authenticated: false });
+      return;
+    }
+    res.json({ authenticated: true, token, adminEmail: session.email });
+  });
+
+  router.post('/admin/logout', (req: Request, res: Response) => {
+    clearAdminCookie(res, req);
+    res.json({ ok: true });
+  });
 
   // Protected Admin Routes
   router.get('/admin/verify', requireAdmin, (req: AuthenticatedRequest, res: Response) => {

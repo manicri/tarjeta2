@@ -58,9 +58,10 @@ export const LoyaltyWalletCard3D: React.FC<LoyaltyWalletCard3DProps> = ({ client
 
   useEffect(() => {
     let active = true;
-    const payload = `MAROBEL:${client.id}`;
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const payload = origin ? `${origin}/?qr=${encodeURIComponent(client.id)}` : `MAROBEL:${client.id}`;
     QRCode.toDataURL(payload, {
-      width: 220,
+      width: 240,
       margin: 1,
       color: {
         dark: '#5D3A1A',

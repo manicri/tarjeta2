@@ -40,8 +40,37 @@ import { QrScannerModal } from './QrScannerModal';
 
 interface AdminPortalProps {
   config: SpaConfigPublic;
+  pendingQrClientId?: string | null;
+  onPendingQrHandled?: () => void;
   onConfigUpdated: (nextConfig: SpaConfigPublic) => void;
   onExitAdmin: () => void;
+}
+
+const ADMIN_TOKEN_STORAGE_KEY = 'marobel_admin_token';
+
+function readStoredAdminToken(): string | null {
+  try {
+    const val = window.localStorage.getItem(ADMIN_TOKEN_STORAGE_KEY);
+    return val && val.includes('.') ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredAdminToken(token: string): void {
+  try {
+    window.localStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, token);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function clearStoredAdminToken(): void {
+  try {
+    window.localStorage.removeItem(ADMIN_TOKEN_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 type AdminTab = 'clientes' | 'cumpleanos' | 'auditoria' | 'ajustes';
@@ -77,10 +106,11 @@ function formatDateTime(iso: string): string {
 
 export const AdminPortal: React.FC<AdminPortalProps> = ({
   config,
+  pendingQrClientId = null,
+  onPendingQrHandled,
   onConfigUpdated,
   onExitAdmin,
 }) => {
-  // Token kept strictly in React memory
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [authStatus, setAuthStatus] = useState<AdminAuthStatus | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -109,6 +139,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [confirmRemoveHeart, setConfirmRemoveHeart] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [scanBannerError, setScanBannerError] = useState<string | null>(null);
 
   // Create / Edit Client Modal
   const [clientModalMode, setClientModalMode] = useState<'create' | 'edit' | null>(null);
@@ -153,14 +184,42 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   useEffect(() => {
     let active = true;
     setAuthLoading(true);
-    fetch('/api/admin/auth-status')
-      .then(async (r) => {
-        const data = (await r.json()) as AdminAuthStatus & { error?: string };
-        if (!r.ok) {
-          if (active) setAuthError(data.error || 'No pudimos verificar el estado de acceso.');
+    const storedToken = readStoredAdminToken();
+    const sessionHeaders: Record<string, string> = {};
+    if (storedToken) {
+      sessionHeaders.Authorization = `Bearer ${storedToken}`;
+    }
+
+    Promise.all([
+      fetch('/api/admin/auth-status', { credentials: 'include' }).then(async (r) => ({
+        ok: r.ok,
+        data: (await r.json()) as AdminAuthStatus & { error?: string },
+      })),
+      fetch('/api/admin/session', {
+        credentials: 'include',
+        headers: sessionHeaders,
+      })
+        .then(
+          async (r): Promise<{ authenticated?: boolean; token?: string }> =>
+            r.ok
+              ? ((await r.json()) as { authenticated?: boolean; token?: string })
+              : { authenticated: false }
+        )
+        .catch((): { authenticated?: boolean; token?: string } => ({ authenticated: false })),
+    ])
+      .then(([statusRes, sessionRes]) => {
+        if (!active) return;
+        if (!statusRes.ok) {
+          setAuthError(statusRes.data.error || 'No pudimos verificar el estado de acceso.');
           return;
         }
-        if (active) setAuthStatus(data);
+        setAuthStatus(statusRes.data);
+        if (sessionRes.authenticated && sessionRes.token) {
+          saveStoredAdminToken(sessionRes.token);
+          setAdminToken(sessionRes.token);
+        } else {
+          clearStoredAdminToken();
+        }
       })
       .catch(() => {
         if (active) setAuthError('No pudimos verificar el estado de acceso.');
@@ -190,8 +249,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       if (options.body && !headers.has('Content-Type')) {
         headers.set('Content-Type', 'application/json');
       }
-      const res = await fetch(url, { ...options, headers });
+      const res = await fetch(url, { ...options, credentials: 'include', headers });
       if (res.status === 401) {
+        clearStoredAdminToken();
         setAdminToken(null);
         setAuthError('Tu sesión expiró. Ingresa tu PIN nuevamente.');
       }
@@ -313,6 +373,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     try {
       const res = await fetch('/api/admin/setup-pin', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pin: pinInput.trim() }),
       });
@@ -321,6 +382,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         setAuthError(data.error || 'No se pudo guardar el PIN inicial.');
         return;
       }
+      saveStoredAdminToken(data.token);
       setAdminToken(data.token);
       setPinInput('');
       setConfirmPinInput('');
@@ -339,6 +401,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     try {
       const res = await fetch('/api/admin/login', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pin: pinInput.trim() }),
       });
@@ -347,6 +410,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         setAuthError(data.error || 'PIN incorrecto.');
         return;
       }
+      saveStoredAdminToken(data.token);
       setAdminToken(data.token);
       setPinInput('');
     } catch {
@@ -356,24 +420,46 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     }
   };
 
-  const openClientById = async (clientId: string) => {
-    setScannerOpen(false);
-    setActionFeedback(null);
-    setConfirmRemoveHeart(false);
-    setCustomService('');
+  const lockAdminPanel = useCallback(async () => {
+    clearStoredAdminToken();
+    setAdminToken(null);
+    setSelectedClient(null);
     try {
-      const res = await adminFetch(`/api/admin/clients/${encodeURIComponent(clientId)}`);
-      const data = (await res.json()) as { client?: ClientAdminRecord; error?: string };
-      if (!res.ok || !data.client) {
-        setActionFeedback({ type: 'err', text: data.error || 'No encontramos esa tarjeta QR.' });
-        return;
-      }
-      setSelectedClient(data.client);
-      setActiveTab('clientes');
+      await fetch('/api/admin/logout', { method: 'POST', credentials: 'include' });
     } catch {
-      setActionFeedback({ type: 'err', text: 'No pudimos cargar la ficha de la clienta.' });
+      // Ignore network errors during lock
     }
-  };
+  }, []);
+
+  const openClientById = useCallback(
+    async (clientId: string) => {
+      setScannerOpen(false);
+      setActionFeedback(null);
+      setScanBannerError(null);
+      setConfirmRemoveHeart(false);
+      setCustomService('');
+      try {
+        const res = await adminFetch(`/api/admin/clients/${encodeURIComponent(clientId)}`);
+        const data = (await res.json()) as { client?: ClientAdminRecord; error?: string };
+        if (!res.ok || !data.client) {
+          setScanBannerError(data.error || 'No encontramos esa tarjeta QR.');
+          return;
+        }
+        setSelectedClient(data.client);
+        setActiveTab('clientes');
+      } catch {
+        setScanBannerError('No pudimos cargar la ficha de la clienta.');
+      }
+    },
+    [adminFetch]
+  );
+
+  useEffect(() => {
+    if (!adminToken || !pendingQrClientId) return;
+    const idToOpen = pendingQrClientId;
+    onPendingQrHandled?.();
+    void openClientById(idToOpen);
+  }, [adminToken, pendingQrClientId, onPendingQrHandled, openClientById]);
 
   const handleOneStepHeart = async (delta: 1 | -1, serviceName?: string) => {
     if (!selectedClient || actionBusy) return;
@@ -663,6 +749,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 Ingresa tu PIN de seguridad de {config.spaName} para otorgar corazones y gestionar premios.
               </p>
 
+              {pendingQrClientId && (
+                <div className="mt-4 rounded-2xl border border-[#9E6B3B]/45 bg-[#E3B8A8]/35 px-4 py-3 text-xs font-semibold text-[#5D3A1A]">
+                  Código QR escaneado. Solo la administradora con PIN puede abrir esta ficha y sumar corazones.
+                </div>
+              )}
+
               <form onSubmit={handleLogin} className="mt-6 space-y-4">
                 <div>
                   <label htmlFor="login-pin" className="block text-xs font-semibold text-[#5D3A1A] mb-1.5">
@@ -740,16 +832,27 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
         <button
           type="button"
-          onClick={() => {
-            setAdminToken(null);
-            setSelectedClient(null);
-          }}
+          onClick={() => void lockAdminPanel()}
           className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#5D3A1A]/20 px-3.5 text-xs font-semibold text-[#5D3A1A] hover:bg-[#E5D7C5]"
         >
           <Lock className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Bloquear PIN</span>
         </button>
       </div>
+
+      {scanBannerError && (
+        <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-red-800/20 bg-red-50 px-4 py-3 text-xs font-semibold text-red-900">
+          <span>{scanBannerError}</span>
+          <button
+            type="button"
+            onClick={() => setScanBannerError(null)}
+            className="rounded-lg p-1 hover:bg-red-100"
+            aria-label="Cerrar aviso"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {/* TAB 1: DASHBOARD + CLIENTAS + ESCÁNER QR */}
       {activeTab === 'clientes' && (
@@ -1334,10 +1437,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => {
-                    setAdminToken(null);
-                    setSelectedClient(null);
-                  }}
+                  onClick={() => void lockAdminPanel()}
                   className="inline-flex min-h-[46px] items-center gap-2 rounded-2xl border border-[#5D3A1A]/25 px-4 text-sm font-semibold text-[#5D3A1A] hover:bg-[#E5D7C5]"
                 >
                   <Lock className="h-4 w-4" aria-hidden="true" />

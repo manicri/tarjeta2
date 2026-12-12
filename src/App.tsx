@@ -21,8 +21,26 @@ const DEFAULT_CONFIG: SpaConfigPublic = {
   whatsappTemplateReminder: 'Hola {nombre}, gracias por preferir {spaName}. ¡Te esperamos pronto!',
 };
 
+function consumeQrParam(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const url = new URL(window.location.href);
+    const qr = url.searchParams.get('qr')?.trim() || '';
+    if (qr && /^[A-Za-z0-9_-]{4,40}$/.test(qr)) {
+      url.searchParams.delete('qr');
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      return qr;
+    }
+  } catch {
+    // Ignore invalid URLs
+  }
+  return null;
+}
+
 export default function App() {
-  const [mode, setMode] = useState<'client' | 'admin'>('client');
+  const [initialQr] = useState<string | null>(() => consumeQrParam());
+  const [pendingQrClientId, setPendingQrClientId] = useState<string | null>(initialQr);
+  const [mode, setMode] = useState<'client' | 'admin'>(initialQr ? 'admin' : 'client');
   const [config, setConfig] = useState<SpaConfigPublic>(DEFAULT_CONFIG);
 
   const fetchConfig = useCallback(async () => {
@@ -109,8 +127,13 @@ export default function App() {
         ) : (
           <AdminPortal
             config={config}
+            pendingQrClientId={pendingQrClientId}
+            onPendingQrHandled={() => setPendingQrClientId(null)}
             onConfigUpdated={(next) => setConfig(next)}
-            onExitAdmin={() => setMode('client')}
+            onExitAdmin={() => {
+              setPendingQrClientId(null);
+              setMode('client');
+            }}
           />
         )}
       </main>
