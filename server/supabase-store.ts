@@ -229,7 +229,7 @@ async function ensureConfigRow(supabase: SupabaseClient): Promise<SupabaseConfig
 
   const seed = {
     id: 1,
-    spa_name: 'Marobel Studio',
+    spa_name: 'Marobel Beauty Studio',
     reward_5_hearts: 'Servicio de Manicure Spa o 50% de descuento en tu ritual favorito',
     reward_birthday: 'Ritual facial hidratante express de cortesía en tu mes especial',
     whatsapp_number: '',
@@ -364,8 +364,9 @@ async function hydrateClientAdmin(supabase: SupabaseClient, row: RawClientRow): 
 export async function getPublicConfig(): Promise<SpaConfigPublic> {
   const supabase = getSupabase();
   const row = await ensureConfigRow(supabase);
+  const resolvedSpaName = row.spa_name === 'Marobel Studio' ? 'Marobel Beauty Studio' : row.spa_name;
   return {
-    spaName: row.spa_name,
+    spaName: resolvedSpaName,
     reward5Hearts: row.reward_5_hearts,
     rewardBirthday: row.reward_birthday,
     whatsappNumber: row.whatsapp_number || '',
@@ -1088,7 +1089,7 @@ export async function registerClient(input: {
       birth_day: input.birthDay,
       birth_month: input.birthMonth,
       birth_year: input.birthYear,
-      corazones: 0,
+      corazones: 1,
       tarjetas_completadas: 0,
       ultimo_anio_regalo_cumpleanos: null,
       last_heart_awarded_at: 0,
@@ -1307,7 +1308,7 @@ export async function redeemFiveHeartsReward(
   const { data: updatedRows, error: updErr } = await supabase
     .from('clientes')
     .update({
-      corazones: 0,
+      corazones: 1,
       tarjetas_completadas: nextCompleted,
       updated_at: nowIso,
     })

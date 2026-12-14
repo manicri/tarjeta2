@@ -1,4 +1,4 @@
--- Esquema SQL para Marobel Studio en Supabase (PostgreSQL)
+-- Esquema SQL para Marobel Beauty Studio en Supabase (PostgreSQL)
 -- Ejecuta este script completo en Supabase -> SQL Editor -> New Query
 
 CREATE TABLE IF NOT EXISTS public.clientes (
@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS public.clientes (
   birth_day SMALLINT NOT NULL CHECK (birth_day >= 1 AND birth_day <= 31),
   birth_month SMALLINT NOT NULL CHECK (birth_month >= 1 AND birth_month <= 12),
   birth_year INTEGER,
-  corazones SMALLINT NOT NULL DEFAULT 0 CHECK (corazones >= 0 AND corazones <= 10),
+  corazones SMALLINT NOT NULL DEFAULT 1 CHECK (corazones >= 0 AND corazones <= 10),
   tarjetas_completadas INTEGER NOT NULL DEFAULT 0 CHECK (tarjetas_completadas >= 0),
   ultimo_anio_regalo_cumpleanos INTEGER,
   last_heart_awarded_at BIGINT NOT NULL DEFAULT 0,
@@ -102,7 +102,7 @@ INSERT INTO public.spa_config (
   updated_at
 ) VALUES (
   1,
-  'Marobel Studio',
+  'Marobel Beauty Studio',
   'Servicio de Manicure Spa o 50% de descuento en tu ritual favorito',
   'Ritual facial hidratante express de cortesía en tu mes especial',
   '',
@@ -117,6 +117,7 @@ INSERT INTO public.spa_config (
   'Hola {nombre}, gracias por preferir {spaName}. ¡Te esperamos pronto!',
   NOW()
 ) ON CONFLICT (id) DO UPDATE SET
+  spa_name = CASE WHEN public.spa_config.spa_name = 'Marobel Studio' THEN 'Marobel Beauty Studio' ELSE public.spa_config.spa_name END,
   services_json = COALESCE(public.spa_config.services_json, '["Uñas","Cabello","Cejas","Pestañas","Limpieza Facial","Masaje","Makeup"]'::jsonb);
 
 CREATE TABLE IF NOT EXISTS public.admin_login_requests (

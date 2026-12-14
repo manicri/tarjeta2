@@ -1,19 +1,25 @@
 import confetti from 'canvas-confetti';
 import {
+  Award,
   Cake,
   Calendar,
+  Check,
   CheckCircle2,
   Crown,
   Download,
   Gift,
   Heart,
+  Lock,
+  LockOpen,
   LogOut,
   MessageCircle,
   Search,
   Smartphone,
+  Star,
   UserPlus,
   X,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import type { ClientCardData, SpaConfigPublic } from '../types';
@@ -21,8 +27,10 @@ import {
   buildClientClaimWhatsAppUrl,
   formatMemberNumber,
   getLoyaltyTier,
+  type LoyaltyTierId,
+  type LoyaltyTierInfo,
 } from '../utils/loyalty';
-import { LoyaltyWalletCard3D } from './LoyaltyWalletCard3D';
+import { LoyaltyWalletCard3D, TierBadge } from './LoyaltyWalletCard3D';
 import { IOSInstallGuideModal } from './PWAInstallButton';
 
 interface ClientPortalProps {
@@ -117,6 +125,35 @@ function readCachedCard(): ClientCardData | null {
   }
 }
 
+function getSeenTiersStorageKey(clientId: string, completedCards: number): string {
+  return `marobel_seen_tiers_${clientId}_${completedCards}`;
+}
+
+function readSeenTierIds(clientId: string, completedCards: number): LoyaltyTierId[] {
+  try {
+    const raw = window.localStorage.getItem(getSeenTiersStorageKey(clientId, completedCards));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function markTierAsSeen(clientId: string, completedCards: number, tierId: LoyaltyTierId): void {
+  try {
+    const existing = readSeenTierIds(clientId, completedCards);
+    if (!existing.includes(tierId)) {
+      window.localStorage.setItem(
+        getSeenTiersStorageKey(clientId, completedCards),
+        JSON.stringify([...existing, tierId])
+      );
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
   const [queryInput, setQueryInput] = useState('');
   const [searching, setSearching] = useState(false);
@@ -124,6 +161,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [showRegister, setShowRegister] = useState(false);
   const [client, setClient] = useState<ClientCardData | null>(null);
+  const [unlockedTierBanner, setUnlockedTierBanner] = useState<LoyaltyTierInfo | null>(null);
 
   // Discrete PWA install banner state
   const { isInstallable, isInstalled, isIOS, isIOSInAppBrowser, install } = usePWAInstall();
@@ -143,9 +181,19 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
   const celebratedKeyRef = useRef<string | null>(null);
 
   const triggerCelebrationIfNeeded = useCallback((card: ClientCardData) => {
-    const key = `${card.id}:${card.corazones}:${card.birthdayGiftAvailable}`;
+    const tier = getLoyaltyTier(card.corazones);
+    const seenTiers = readSeenTierIds(card.id, card.tarjetasCompletadas);
+    const hasUnseenTier = tier.id !== 'inicial' && !seenTiers.includes(tier.id);
+
+    if (hasUnseenTier) {
+      setUnlockedTierBanner(tier);
+    } else if (tier.id === 'inicial') {
+      setUnlockedTierBanner(null);
+    }
+
+    const key = `${card.id}:${card.corazones}:${card.tarjetasCompletadas}:${card.birthdayGiftAvailable}`;
     if (celebratedKeyRef.current === key) return;
-    if (card.corazones >= 10 || card.birthdayGiftAvailable) {
+    if (card.corazones >= 10 || card.birthdayGiftAvailable || hasUnseenTier) {
       celebratedKeyRef.current = key;
       fireSpaConfetti();
     }
@@ -351,9 +399,25 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
 
   // Active Client Card View
   if (client) {
-    const tier = getLoyaltyTier(client.tarjetasCompletadas);
-    const hasClaimableBenefit = client.corazones >= 5 || client.birthdayGiftAvailable;
+    const tier = getLoyaltyTier(client.corazones);
+    const hasClaimableBenefit = client.corazones >= 10 || client.birthdayGiftAvailable;
     const claimWhatsAppUrl = buildClientClaimWhatsAppUrl(client, config);
+    const visitsDone = Math.max(0, client.corazones - 1);
+    const vaultUnlocked = client.corazones >= 10;
+
+    const handleDismissTierCelebration = () => {
+      if (unlockedTierBanner) {
+        markTierAsSeen(client.id, client.tarjetasCompletadas, unlockedTierBanner.id);
+      }
+      setUnlockedTierBanner(null);
+    };
+
+    const tierCelebrationCopy =
+      unlockedTierBanner?.id === 'vip'
+        ? 'A partir de tu 7.º corazón ya disfrutas nuestra categoría máxima Marobel VIP en tu tarjeta.'
+        : unlockedTierBanner?.id === 'gold'
+          ? 'Completaste 6 corazones (incluido tu corazón de regalo) y subiste a la categoría Marobel Gold.'
+          : 'Alcanzaste tus primeros 3 corazones y desbloqueaste la categoría Marobel Classic en tu tarjeta.';
 
     return (
       <div className="mx-auto w-full max-w-5xl px-4 pb-[calc(3rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:pt-8">
@@ -364,10 +428,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
               {formatMemberNumber(client.memberNumber)}
             </span>
             <span aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-1 font-medium text-[#5D3A1A] truncate">
-              {tier.isVip && <Crown className="h-3.5 w-3.5 text-[#9E6B3B] shrink-0" aria-hidden="true" />}
-              <span>{tier.label}</span>
-            </span>
+            <TierBadge hearts={client.corazones} compact />
           </div>
 
           <button
@@ -381,8 +442,79 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
         </div>
 
         <div className="grid grid-cols-1 gap-7 lg:grid-cols-12 lg:items-start">
-          {/* Columna Izquierda: Tarjeta VIP 3D + Beneficios + WhatsApp + Banner PWA */}
+          {/* Columna Izquierda: Animación Nivel + Cumpleaños + Tarjeta VIP 3D + Beneficios + WhatsApp + Banner PWA */}
           <div className="space-y-4 lg:col-span-6">
+            {unlockedTierBanner && (
+              <motion.div
+                initial={{ opacity: 0, scale: 0.94, y: -10 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                transition={{ type: 'spring', stiffness: 280, damping: 22 }}
+                className={`rounded-3xl border p-4 sm:p-5 shadow-md ${
+                  unlockedTierBanner.isVip
+                    ? 'border-[#9E6B3B] bg-gradient-to-br from-[#FBF4E4] via-[#EFE0C2] to-[#DEC295]'
+                    : unlockedTierBanner.isGold
+                      ? 'border-[#B6843E] bg-gradient-to-br from-[#FAF2E3] via-[#F2E0BE] to-[#E5C690]'
+                      : 'border-[#9E6B3B]/60 bg-gradient-to-br from-[#E3B8A8]/45 via-[#F6F0E6] to-[#E5D7C5]/75'
+                }`}
+                role="status"
+              >
+                <div className="flex items-start gap-3.5">
+                  <div
+                    className={`flex h-11 w-11 items-center justify-center rounded-2xl shrink-0 shadow-xs ${
+                      unlockedTierBanner.isVip
+                        ? 'badge-gold-sheen text-[#F6F0E6]'
+                        : unlockedTierBanner.isGold
+                          ? 'bg-gradient-to-br from-[#DFB772] to-[#B68038] text-[#3A220A]'
+                          : 'bg-[#5D3A1A] text-[#F6F0E6]'
+                    }`}
+                  >
+                    {unlockedTierBanner.isVip ? (
+                      <Crown className="h-5 w-5" aria-hidden="true" />
+                    ) : unlockedTierBanner.isGold ? (
+                      <Award className="h-5 w-5" aria-hidden="true" />
+                    ) : (
+                      <Star className="h-5 w-5 fill-[#E3B8A8] text-[#E3B8A8]" aria-hidden="true" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#9E6B3B]">
+                          ¡Nivel Desbloqueado!
+                        </p>
+                        <p className="font-display text-xl sm:text-2xl font-semibold leading-snug text-[#5D3A1A]">
+                          ¡Bienvenida a {unlockedTierBanner.label}!
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleDismissTierCelebration}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[#5D3A1A]/70 hover:bg-[#5D3A1A]/10 shrink-0"
+                        aria-label="Cerrar aviso de nivel desbloqueado"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <p className="mt-1 text-xs sm:text-sm text-[#1E1E1E]/85 leading-relaxed">
+                      {tierCelebrationCopy}
+                    </p>
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-[#5D3A1A]">
+                        Ya aparece activo en tu tarjeta digital
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleDismissTierCelebration}
+                        className="inline-flex min-h-[34px] items-center rounded-xl bg-[#5D3A1A] px-3.5 text-xs font-semibold text-[#F6F0E6] transition hover:bg-[#1E1E1E]"
+                      >
+                        ¡Qué emoción!
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+
             {client.isBirthdayMonth && (
               <div
                 className={`rounded-3xl border p-4 sm:p-5 transition ${
@@ -436,7 +568,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
             <LoyaltyWalletCard3D client={client} config={config} />
 
             <p className="text-center text-xs text-[#5D3A1A]/70">
-              Toca tu tarjeta para girarla y mostrar tu código QR en recepción
+              Toca tu tarjeta para girarla, ver tus 10 corazones y mostrar tu código QR en recepción
             </p>
 
             {/* Premio 10 Corazones Desbloqueado */}
@@ -525,8 +657,123 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
             )}
           </div>
 
-          {/* Columna Derecha: Historial de Visitas + Resumen de Beneficios */}
+          {/* Columna Derecha: Ruta de Niveles + Candado #10 + Historial de Visitas */}
           <div className="space-y-5 lg:col-span-6">
+            <section className="rounded-3xl border border-[#9E6B3B]/25 bg-white/75 p-5 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-2xl font-semibold text-[#5D3A1A]">
+                    Niveles y Candado #10
+                  </h3>
+                  <p className="text-xs text-[#5D3A1A]/75">
+                    Tu corazón #1 es de regalo · Completa 9 visitas para desbloquear el premio
+                  </p>
+                </div>
+                <TierBadge hearts={client.corazones} compact />
+              </div>
+
+              {/* Estado visual del Candado #10 */}
+              <div
+                className={`flex items-center gap-3 rounded-2xl border p-3.5 transition ${
+                  vaultUnlocked
+                    ? 'border-[#9E6B3B] bg-gradient-to-r from-[#FBF4E4] to-[#E5D7C5]/75'
+                    : 'border-[#9E6B3B]/35 bg-[#F6F0E6]/85'
+                }`}
+              >
+                <div
+                  className={`flex h-10 w-10 items-center justify-center rounded-xl shrink-0 ${
+                    vaultUnlocked
+                      ? 'badge-gold-sheen text-[#F6F0E6]'
+                      : 'bg-[#E5D7C5] text-[#5D3A1A]'
+                  }`}
+                >
+                  {vaultUnlocked ? (
+                    <LockOpen className="h-5 w-5" aria-hidden="true" />
+                  ) : (
+                    <Lock className="h-5 w-5" aria-hidden="true" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-bold text-[#5D3A1A]">
+                    {vaultUnlocked
+                      ? '¡Candado #10 desbloqueado!'
+                      : client.corazones === 9
+                        ? '¡Candado #10 a 1 visita de abrirse!'
+                        : 'Corazón #10 con candado de premio'}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[#5D3A1A]/80 tabular-nums">
+                    {vaultUnlocked
+                      ? `Completaste tus 9 visitas · Premio listo: ${config.reward5Hearts}`
+                      : `Llevas ${visitsDone} de 9 visitas (${client.corazones}/10 corazones). Se abre en tu 9na visita.`}
+                  </p>
+                </div>
+              </div>
+
+              {/* Escalera de 3 Niveles Marobel */}
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                {[
+                  {
+                    id: 'classic',
+                    title: 'Marobel Classic',
+                    req: '3 corazones',
+                    unlocked: client.corazones >= 3,
+                    icon: Star,
+                  },
+                  {
+                    id: 'gold',
+                    title: 'Marobel Gold',
+                    req: '6 corazones',
+                    unlocked: client.corazones >= 6,
+                    icon: Award,
+                  },
+                  {
+                    id: 'vip',
+                    title: 'Marobel VIP',
+                    req: 'Desde el 7.º',
+                    unlocked: client.corazones >= 7,
+                    icon: Crown,
+                  },
+                ].map((lvl) => {
+                  const Icon = lvl.icon;
+                  const isCurrent = tier.id === lvl.id;
+                  return (
+                    <div
+                      key={lvl.id}
+                      className={`rounded-2xl border p-3 transition ${
+                        isCurrent
+                          ? 'border-[#9E6B3B] bg-gradient-to-br from-[#FAF2E3] to-[#E5D7C5]/70 shadow-2xs'
+                          : lvl.unlocked
+                            ? 'border-[#9E6B3B]/45 bg-[#F6F0E6]/80'
+                            : 'border-dashed border-[#5D3A1A]/15 bg-[#F6F0E6]/40 opacity-75'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span
+                          className={`inline-flex h-7 w-7 items-center justify-center rounded-lg ${
+                            lvl.unlocked
+                              ? 'bg-[#5D3A1A] text-[#F6F0E6]'
+                              : 'bg-[#E5D7C5] text-[#5D3A1A]/60'
+                          }`}
+                        >
+                          <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                        </span>
+                        {lvl.unlocked ? (
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#9E6B3B]">
+                            <Check className="h-3 w-3" aria-hidden="true" />
+                            <span>Activo</span>
+                          </span>
+                        ) : (
+                          <Lock className="h-3 w-3 text-[#5D3A1A]/40" aria-hidden="true" />
+                        )}
+                      </div>
+                      <p className="mt-2 text-xs font-bold text-[#5D3A1A]">{lvl.title}</p>
+                      <p className="text-[10.5px] text-[#5D3A1A]/75">{lvl.req}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
             <section className="rounded-3xl border border-[#9E6B3B]/20 bg-white/65 p-5 sm:p-6">
               <div className="flex items-center justify-between gap-3">
                 <h3 className="font-display text-2xl font-semibold text-[#5D3A1A]">
@@ -539,7 +786,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
 
               {client.history.length === 0 ? (
                 <div className="mt-5 rounded-2xl bg-[#F6F0E6] p-5 text-center text-sm text-[#5D3A1A]/80">
-                  Aún no tienes movimientos registrados. Presenta tu código QR en tu próxima visita para sumar tu primer corazón.
+                  ¡Ya tienes tu corazón #1 de regalo! Presenta tu código QR en tu primera visita para sumar el #2.
                 </div>
               ) : (
                 <ul className="mt-4 divide-y divide-[#5D3A1A]/10">

@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  Award,
   Cake,
   Check,
   ClipboardList,
@@ -9,6 +10,7 @@ import {
   Gift,
   Heart,
   Lock,
+  LockOpen,
   Mail,
   MessageCircle,
   Minus,
@@ -19,6 +21,7 @@ import {
   Settings,
   ShieldAlert,
   ShieldCheck,
+  Star,
   UserPlus,
   Users,
   X,
@@ -43,6 +46,7 @@ import {
   getLoyaltyTier,
   type AdminWhatsAppTemplate,
 } from '../utils/loyalty';
+import { TierBadge } from './LoyaltyWalletCard3D';
 import { QrScannerModal } from './QrScannerModal';
 
 interface AdminPortalProps {
@@ -620,7 +624,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       setSelectedClient(data.client);
       setActionFeedback({
         type: 'ok',
-        text: `¡Premio canjeado! Tarjeta reiniciada a 0/10 (${data.client.tarjetasCompletadas} completadas).`,
+        text: `¡Premio canjeado! Nueva tarjeta iniciada con corazón #1 de regalo (${data.client.tarjetasCompletadas} completadas).`,
       });
       void loadClients(searchQuery);
     } catch {
@@ -1263,7 +1267,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             ) : (
               <ul className="divide-y divide-[#5D3A1A]/10">
                 {filteredClients.map((item) => {
-                  const tier = getLoyaltyTier(item.tarjetasCompletadas);
+                  const tier = getLoyaltyTier(item.corazones);
                   const inactiveDays = daysSinceDate(item.lastVisitAt);
                   const isMissYou = inactiveDays > 30;
                   const waTemplate: AdminWhatsAppTemplate = item.birthdayGiftAvailable
@@ -1301,7 +1305,19 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             {tier.isVip && (
                               <Crown
                                 className="h-3.5 w-3.5 text-[#9E6B3B] shrink-0"
-                                aria-label="Clienta VIP"
+                                aria-label="Marobel VIP"
+                              />
+                            )}
+                            {tier.isGold && (
+                              <Award
+                                className="h-3.5 w-3.5 text-[#9E6B3B] shrink-0"
+                                aria-label="Marobel Gold"
+                              />
+                            )}
+                            {tier.isClassic && (
+                              <Star
+                                className="h-3.5 w-3.5 fill-[#E3B8A8] text-[#9E6B3B] shrink-0"
+                                aria-label="Marobel Classic"
                               />
                             )}
                             {item.birthdayGiftAvailable && (
@@ -1885,15 +1901,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             {/* Encabezado de Ficha en Bottom Sheet */}
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <div className="flex items-center gap-2 text-[11px] font-semibold text-[#9E6B3B] uppercase tracking-wider tabular-nums">
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-[#9E6B3B] uppercase tracking-wider tabular-nums">
                   <span>{formatMemberNumber(selectedClient.memberNumber)}</span>
                   <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-1">
-                    {getLoyaltyTier(selectedClient.tarjetasCompletadas).isVip && (
-                      <Crown className="h-3 w-3" aria-hidden="true" />
-                    )}
-                    {getLoyaltyTier(selectedClient.tarjetasCompletadas).label}
-                  </span>
+                  <TierBadge hearts={selectedClient.corazones} compact />
                 </div>
                 <h2
                   id="selected-client-sheet-title"
@@ -1965,10 +1976,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               </div>
             )}
 
-            {/* Barra de 10 Corazones */}
+            {/* Barra de 10 Corazones (#1 Regalo + #10 Candado en 9na visita) */}
             <div className="mt-4 rounded-2xl border border-[#9E6B3B]/25 bg-white/80 p-3.5">
-              <div className="flex items-center justify-between text-xs font-semibold text-[#5D3A1A] mb-2.5">
-                <span>Progreso de tarjeta</span>
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#5D3A1A] mb-2.5">
+                <span>Progreso ({Math.max(0, selectedClient.corazones - 1)}/9 visitas)</span>
                 <span className="tabular-nums text-[#9E6B3B]">
                   {selectedClient.corazones}/10 corazones · {selectedClient.tarjetasCompletadas} compl.
                 </span>
@@ -1976,21 +1987,43 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               <div className="grid grid-cols-5 gap-1.5">
                 {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => {
                   const filled = n <= selectedClient.corazones;
+                  const isGift = n === 1;
+                  const isVault = n === 10;
                   return (
                     <div
                       key={n}
-                      className={`flex h-9 items-center justify-center rounded-xl border transition-all duration-200 ${
-                        filled
-                          ? 'border-[#9E6B3B]/65 bg-[#E3B8A8]/70'
-                          : 'border-dashed border-[#9E6B3B]/30 bg-[#F6F0E6]/60'
+                      className={`relative flex h-9 items-center justify-center rounded-xl border transition-all duration-200 ${
+                        isVault
+                          ? filled
+                            ? 'badge-gold-sheen border-[#9E6B3B] text-[#F6F0E6]'
+                            : 'border-[#9E6B3B]/55 bg-[#EFE1CA]'
+                          : filled
+                            ? 'border-[#9E6B3B]/65 bg-[#E3B8A8]/70'
+                            : 'border-dashed border-[#9E6B3B]/30 bg-[#F6F0E6]/60'
                       }`}
                     >
-                      <Heart
-                        className={`h-4 w-4 transition-transform ${
-                          filled ? 'fill-[#9E6B3B] text-[#5D3A1A] scale-105' : 'text-[#9E6B3B]/30'
-                        }`}
-                        aria-hidden="true"
-                      />
+                      {isGift && (
+                        <span className="absolute -top-1.5 right-0.5 rounded bg-[#5D3A1A] px-1 py-[1px] text-[7px] font-bold uppercase text-[#F6F0E6] leading-none">
+                          Regalo
+                        </span>
+                      )}
+                      {isVault ? (
+                        filled ? (
+                          <LockOpen className="h-4 w-4 text-[#F6F0E6]" aria-hidden="true" />
+                        ) : (
+                          <div className="flex items-center gap-0.5 text-[#5D3A1A]">
+                            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span className="text-[8px] font-bold">9na</span>
+                          </div>
+                        )
+                      ) : (
+                        <Heart
+                          className={`h-4 w-4 transition-transform ${
+                            filled ? 'fill-[#9E6B3B] text-[#5D3A1A] scale-105' : 'text-[#9E6B3B]/30'
+                          }`}
+                          aria-hidden="true"
+                        />
+                      )}
                     </div>
                   );
                 })}
@@ -2028,7 +2061,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   className="inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-[#5D3A1A] px-4 text-sm font-semibold text-[#F6F0E6] shadow-sm transition hover:bg-[#1E1E1E] disabled:opacity-50"
                 >
                   <Gift className="h-4 w-4" aria-hidden="true" />
-                  <span>Canjear Premio (Reiniciar a 0/10)</span>
+                  <span>Canjear Premio (Nueva tarjeta con #1 regalo)</span>
                 </button>
               </div>
             ) : (

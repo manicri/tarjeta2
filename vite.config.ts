@@ -29,9 +29,9 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'Marobel Studio · Fidelidad',
+          name: 'Marobel Beauty Studio · Fidelidad',
           short_name: 'Marobel',
-          description: 'Tarjeta de fidelidad digital en 3D con sistema de 10 corazones y regalo de cumpleaños en Marobel Studio.',
+          description: 'Tarjeta de fidelidad digital en 3D con sistema de 10 corazones y regalo de cumpleaños en Marobel Beauty Studio.',
           theme_color: '#F6F0E6',
           background_color: '#F6F0E6',
           display: 'standalone',

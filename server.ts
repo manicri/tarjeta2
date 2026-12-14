@@ -83,7 +83,7 @@ export function removeStyle(id) {
   }
 
   httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`Marobel Studio server listening on http://0.0.0.0:${PORT}`);
+    console.log(`Marobel Beauty Studio server listening on http://0.0.0.0:${PORT}`);
   });
 }
 

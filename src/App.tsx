@@ -11,7 +11,7 @@ import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButto
 import type { SpaConfigPublic } from './types';
 
 const DEFAULT_CONFIG: SpaConfigPublic = {
-  spaName: 'Marobel Studio',
+  spaName: 'Marobel Beauty Studio',
   reward5Hearts: 'Servicio de Manicure Spa o 50% de descuento en tu ritual favorito',
   rewardBirthday: 'Ritual facial hidratante express de cortesía en tu mes especial',
   whatsappNumber: '',

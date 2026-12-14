@@ -9,7 +9,7 @@ function getSmtpConfig() {
   const port = Number.isInteger(portRaw) && portRaw > 0 && portRaw <= 65535 ? portRaw : 465;
   const secureEnv = (process.env.SMTP_SECURE || '').trim().toLowerCase();
   const secure = secureEnv ? secureEnv === 'true' || secureEnv === '1' : port === 465;
-  const from = (process.env.SMTP_FROM || user || 'Marobel Studio <no-reply@marobel.studio>').trim();
+  const from = (process.env.SMTP_FROM || user || 'Marobel Beauty Studio <no-reply@marobel.studio>').trim();
 
   return { host, port, secure, user, pass, from };
 }

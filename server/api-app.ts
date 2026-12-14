@@ -362,7 +362,7 @@ function renderDecisionHtml(params: {
 <body style="margin:0;padding:24px;font-family:system-ui,-apple-system,sans-serif;background:#F6F0E6;color:#1E1E1E;display:flex;min-height:100vh;align-items:center;justify-content:center;">
   <main style="max-width:460px;width:100%;background:#FFFFFF;border:1px solid rgba(158,107,59,0.35);border-radius:24px;padding:28px;box-shadow:0 18px 40px -24px rgba(93,58,26,0.35);">
     <span style="display:inline-block;padding:6px 12px;border-radius:999px;background:${badgeBg};color:#F6F0E6;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">
-      Marobel Studio · Seguridad
+      Marobel Beauty Studio · Seguridad
     </span>
     <h1 style="margin:14px 0 8px;font-size:24px;color:#5D3A1A;">${escapeHtml(params.heading)}</h1>
     <p style="margin:0;font-size:15px;line-height:1.5;color:#333;">${escapeHtml(params.message)}</p>
@@ -1042,7 +1042,7 @@ export function createApiRouter(options: ApiRouterOptions): Router {
             heading: decision === 'approved' ? '¡Acceso permitido!' : 'Intento rechazado',
             message:
               decision === 'approved'
-                ? 'El dispositivo ya puede ingresar al panel de administradora de Marobel Studio.'
+                ? 'El dispositivo ya puede ingresar al panel de administradora de Marobel Beauty Studio.'
                 : 'Bloqueamos este ingreso. Si no reconoces este intento, cambia tu PIN desde Configuración.',
             tone: decision === 'approved' ? 'ok' : 'danger',
             metaLines: [

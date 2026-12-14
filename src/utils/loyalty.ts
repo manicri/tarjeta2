@@ -1,19 +1,71 @@
 import type { ClientCardData, SpaConfigPublic } from '../types';
 
+export type LoyaltyTierId = 'inicial' | 'classic' | 'gold' | 'vip';
+
 export interface LoyaltyTierInfo {
-  label: 'Clienta Esencia' | 'Clienta Consentida' | 'Clienta VIP';
+  id: LoyaltyTierId;
+  label: 'Socia Inicial' | 'Marobel Classic' | 'Marobel Gold' | 'Marobel VIP';
+  shortLabel: string;
+  isClassic: boolean;
+  isGold: boolean;
   isVip: boolean;
-  isConsentida: boolean;
+  minHearts: number;
+  nextTierLabel: string | null;
+  heartsToNextTier: number;
 }
 
-export function getLoyaltyTier(tarjetasCompletadas: number): LoyaltyTierInfo {
-  if (tarjetasCompletadas >= 5) {
-    return { label: 'Clienta VIP', isVip: true, isConsentida: false };
+export function getLoyaltyTier(corazones: number): LoyaltyTierInfo {
+  const h = Math.max(0, Math.min(10, Math.floor(corazones || 0)));
+  if (h >= 7) {
+    return {
+      id: 'vip',
+      label: 'Marobel VIP',
+      shortLabel: 'VIP',
+      isClassic: false,
+      isGold: false,
+      isVip: true,
+      minHearts: 7,
+      nextTierLabel: null,
+      heartsToNextTier: 0,
+    };
   }
-  if (tarjetasCompletadas >= 2) {
-    return { label: 'Clienta Consentida', isVip: false, isConsentida: true };
+  if (h >= 6) {
+    return {
+      id: 'gold',
+      label: 'Marobel Gold',
+      shortLabel: 'Gold',
+      isClassic: false,
+      isGold: true,
+      isVip: false,
+      minHearts: 6,
+      nextTierLabel: 'Marobel VIP',
+      heartsToNextTier: 1,
+    };
   }
-  return { label: 'Clienta Esencia', isVip: false, isConsentida: false };
+  if (h >= 3) {
+    return {
+      id: 'classic',
+      label: 'Marobel Classic',
+      shortLabel: 'Classic',
+      isClassic: true,
+      isGold: false,
+      isVip: false,
+      minHearts: 3,
+      nextTierLabel: 'Marobel Gold',
+      heartsToNextTier: 6 - h,
+    };
+  }
+  return {
+    id: 'inicial',
+    label: 'Socia Inicial',
+    shortLabel: 'Inicial',
+    isClassic: false,
+    isGold: false,
+    isVip: false,
+    minHearts: 0,
+    nextTierLabel: 'Marobel Classic',
+    heartsToNextTier: 3 - h,
+  };
 }
 
 export function formatMemberNumber(memberNumber: number): string {

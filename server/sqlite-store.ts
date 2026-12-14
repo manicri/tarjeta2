@@ -196,7 +196,9 @@ async function getDb(): Promise<DatabaseSyncType> {
     db.exec('ALTER TABLE spa_config ADD COLUMN require_login_approval INTEGER NOT NULL DEFAULT 1');
   }
 
-  const existingConfig = db.prepare('SELECT id FROM spa_config WHERE id = 1').get();
+  const existingConfig = db.prepare('SELECT id, spa_name FROM spa_config WHERE id = 1').get() as
+    | { id: number; spa_name?: string }
+    | undefined;
   if (!existingConfig) {
     db.prepare(
       `INSERT INTO spa_config (
@@ -204,7 +206,7 @@ async function getDb(): Promise<DatabaseSyncType> {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       1,
-      'Marobel Studio',
+      'Marobel Beauty Studio',
       'Servicio de Manicure Spa o 50% de descuento en tu ritual favorito',
       'Ritual facial hidratante express de cortesía en tu mes especial',
       JSON.stringify(DEFAULT_SERVICES),
@@ -219,6 +221,8 @@ async function getDb(): Promise<DatabaseSyncType> {
       DEFAULT_WHATSAPP_TEMPLATE_REMINDER,
       new Date().toISOString()
     );
+  } else if (existingConfig.spa_name === 'Marobel Studio') {
+    db.prepare('UPDATE spa_config SET spa_name = ? WHERE id = 1').run('Marobel Beauty Studio');
   }
 
   dbInstance = db;
@@ -909,7 +913,7 @@ export async function registerClient(input: {
     `INSERT INTO clientes (
       id, nombre, cedula, celular, fecha_nacimiento, birth_day, birth_month, birth_year,
       corazones, tarjetas_completadas, ultimo_anio_regalo_cumpleanos, last_heart_awarded_at, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, NULL, 0, ?, ?)`
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, NULL, 0, ?, ?)`
   ).run(id, nombre, cedula, celular, fechaNac, input.birthDay, input.birthMonth, input.birthYear, now, now);
 
   const created = await getClientPublicById(id);
@@ -1076,7 +1080,7 @@ export async function redeemFiveHeartsReward(
     }
 
     const nextCompleted = client.tarjetas_completadas + 1;
-    db.prepare('UPDATE clientes SET corazones = 0, tarjetas_completadas = ?, updated_at = ? WHERE id = ?').run(
+    db.prepare('UPDATE clientes SET corazones = 1, tarjetas_completadas = ?, updated_at = ? WHERE id = ?').run(
       nextCompleted,
       nowIso,
       id
