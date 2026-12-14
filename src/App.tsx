@@ -21,6 +21,30 @@ const DEFAULT_CONFIG: SpaConfigPublic = {
   whatsappTemplateReminder: 'Hola {nombre}, gracias por preferir {spaName}. ¡Te esperamos pronto!',
 };
 
+const CONFIG_CACHE_KEY = 'marobel_cached_config';
+
+function readCachedConfig(): SpaConfigPublic {
+  try {
+    const raw = window.localStorage.getItem(CONFIG_CACHE_KEY);
+    if (!raw) return DEFAULT_CONFIG;
+    const parsed = JSON.parse(raw) as Partial<SpaConfigPublic>;
+    if (parsed && typeof parsed.spaName === 'string' && Array.isArray(parsed.services)) {
+      return { ...DEFAULT_CONFIG, ...parsed };
+    }
+  } catch {
+    // Ignore invalid storage cache
+  }
+  return DEFAULT_CONFIG;
+}
+
+function saveCachedConfig(cfg: SpaConfigPublic): void {
+  try {
+    window.localStorage.setItem(CONFIG_CACHE_KEY, JSON.stringify(cfg));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 function consumeQrParam(): string | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -41,7 +65,7 @@ export default function App() {
   const [initialQr] = useState<string | null>(() => consumeQrParam());
   const [pendingQrClientId, setPendingQrClientId] = useState<string | null>(initialQr);
   const [mode, setMode] = useState<'client' | 'admin'>(initialQr ? 'admin' : 'client');
-  const [config, setConfig] = useState<SpaConfigPublic>(DEFAULT_CONFIG);
+  const [config, setConfig] = useState<SpaConfigPublic>(() => readCachedConfig());
 
   const fetchConfig = useCallback(async () => {
     try {
@@ -49,10 +73,11 @@ export default function App() {
       if (!res.ok) return;
       const data = (await res.json()) as SpaConfigPublic;
       if (data && data.spaName) {
+        saveCachedConfig(data);
         setConfig(data);
       }
     } catch {
-      // Keep default config when offline
+      // Keep cached/default config when offline
     }
   }, []);
 

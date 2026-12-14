@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS public.canjes (
   id TEXT PRIMARY KEY,
   cliente_id TEXT NOT NULL REFERENCES public.clientes(id) ON DELETE CASCADE,
   cliente_nombre TEXT NOT NULL,
-  tipo TEXT NOT NULL CHECK (tipo IN ('premio_5_corazones', 'regalo_cumpleanos')),
+  tipo TEXT NOT NULL CHECK (tipo IN ('premio_5_corazones', 'premio_10_corazones', 'regalo_cumpleanos')),
   descripcion_premio TEXT NOT NULL,
   anio INTEGER NOT NULL,
   tarjetas_completadas_despues INTEGER NOT NULL,

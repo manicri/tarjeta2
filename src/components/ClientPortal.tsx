@@ -10,7 +10,6 @@ import {
   LogOut,
   MessageCircle,
   Search,
-  Share,
   Smartphone,
   UserPlus,
   X,
@@ -24,12 +23,14 @@ import {
   getLoyaltyTier,
 } from '../utils/loyalty';
 import { LoyaltyWalletCard3D } from './LoyaltyWalletCard3D';
+import { IOSInstallGuideModal } from './PWAInstallButton';
 
 interface ClientPortalProps {
   config: SpaConfigPublic;
 }
 
 const LOOKUP_STORAGE_KEY = 'marobel_lookup_id';
+const CARD_CACHE_KEY = 'marobel_cached_card';
 
 const MONTHS_ES = [
   { value: 1, label: 'Enero' },
@@ -91,8 +92,28 @@ function readLookupId(): string | null {
 function clearLookupId(): void {
   try {
     window.localStorage.removeItem(LOOKUP_STORAGE_KEY);
+    window.localStorage.removeItem(CARD_CACHE_KEY);
   } catch {
     // Ignore storage restriction errors
+  }
+}
+
+function saveCachedCard(card: ClientCardData): void {
+  try {
+    window.localStorage.setItem(CARD_CACHE_KEY, JSON.stringify(card));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function readCachedCard(): ClientCardData | null {
+  try {
+    const raw = window.localStorage.getItem(CARD_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ClientCardData;
+    return parsed && typeof parsed.id === 'string' && typeof parsed.nombre === 'string' ? parsed : null;
+  } catch {
+    return null;
   }
 }
 
@@ -105,7 +126,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
   const [client, setClient] = useState<ClientCardData | null>(null);
 
   // Discrete PWA install banner state
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const { isInstallable, isInstalled, isIOS, isIOSInAppBrowser, install } = usePWAInstall();
   const [pwaBannerDismissed, setPwaBannerDismissed] = useState(false);
   const [showIOSGuide, setShowIOSGuide] = useState(false);
 
@@ -130,37 +151,47 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
     }
   }, []);
 
-  // Auto-login: restore via server HttpOnly cookie or saved lookup ID
+  // Auto-login: restore via server HttpOnly cookie, saved lookup ID, or offline cache
   useEffect(() => {
     let active = true;
     const restore = async () => {
+      const cachedCard = readCachedCard();
+      if (cachedCard && active) {
+        setClient(cachedCard);
+        setRestoringSession(false);
+      }
+
       try {
         const res = await fetch('/api/clients/session', { credentials: 'include' });
         if (res.ok) {
           const data = (await res.json()) as { client?: ClientCardData | null };
           if (active && data.client) {
             saveLookupId(data.client.id);
+            saveCachedCard(data.client);
             setClient(data.client);
             triggerCelebrationIfNeeded(data.client);
             return;
           }
         }
-        const savedId = readLookupId();
+        const savedId = readLookupId() || cachedCard?.id || null;
         if (savedId) {
           const fallbackRes = await fetch(`/api/clients/${encodeURIComponent(savedId)}`);
           if (fallbackRes.ok) {
             const data = (await fallbackRes.json()) as { client?: ClientCardData };
             if (active && data.client) {
+              saveLookupId(data.client.id);
+              saveCachedCard(data.client);
               setClient(data.client);
               triggerCelebrationIfNeeded(data.client);
               return;
             }
           } else if (fallbackRes.status === 404) {
             clearLookupId();
+            if (active) setClient(null);
           }
         }
       } catch {
-        // Ignore network errors on startup and fall back to lookup form
+        // Keep cachedCard when offline in iOS standalone mode
       } finally {
         if (active) setRestoringSession(false);
       }
@@ -179,6 +210,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
         if (!res.ok) return;
         const data = (await res.json()) as { client?: ClientCardData };
         if (data.client) {
+          saveCachedCard(data.client);
           setClient(data.client);
           triggerCelebrationIfNeeded(data.client);
         }
@@ -205,9 +237,16 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
     source.addEventListener('client_updated', () => {
       void refreshClientById(client.id);
     });
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshClientById(client.id);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       source.close();
       if (pollTimer) clearInterval(pollTimer);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [client?.id, refreshClientById]);
 
@@ -239,6 +278,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
         return;
       }
       saveLookupId(data.client.id);
+      saveCachedCard(data.client);
       setClient(data.client);
       setShowRegister(false);
       triggerCelebrationIfNeeded(data.client);
@@ -274,6 +314,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
         return;
       }
       saveLookupId(data.client.id);
+      saveCachedCard(data.client);
       setClient(data.client);
       setShowRegister(false);
       triggerCelebrationIfNeeded(data.client);
@@ -538,52 +579,11 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
         </div>
 
         {/* Guía rápida iOS */}
-        {showIOSGuide && (
-          <div
-            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1E1E1E]/50 backdrop-blur-sm p-0 sm:p-4"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="client-ios-install-title"
-          >
-            <div className="w-full max-w-sm rounded-t-3xl sm:rounded-3xl border border-[#9E6B3B]/25 bg-[#F6F0E6] p-6 pb-safe shadow-2xl">
-              <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-[#5D3A1A]/20 sm:hidden" aria-hidden="true" />
-              <div className="flex items-start justify-between gap-4">
-                <h3 id="client-ios-install-title" className="font-display text-2xl font-semibold text-[#5D3A1A]">
-                  Guardar tarjeta en iPhone o iPad
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setShowIOSGuide(false)}
-                  className="inline-flex h-11 w-11 items-center justify-center rounded-full text-[#5D3A1A]/70 hover:bg-[#E5D7C5]"
-                  aria-label="Cerrar guía"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-              <ol className="mt-4 space-y-3 text-sm leading-relaxed text-[#1E1E1E]">
-                <li className="flex items-start gap-2.5">
-                  <span className="font-semibold text-[#9E6B3B]">1.</span>
-                  <span>
-                    Toca <strong className="inline-flex items-center gap-1 font-semibold text-[#5D3A1A]">Compartir <Share className="inline h-3.5 w-3.5" /></strong> en Safari.
-                  </span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <span className="font-semibold text-[#9E6B3B]">2.</span>
-                  <span>
-                    Elige <strong className="font-semibold text-[#5D3A1A]">Agregar a inicio</strong> para abrir tu tarjeta directo como app.
-                  </span>
-                </li>
-              </ol>
-              <button
-                type="button"
-                onClick={() => setShowIOSGuide(false)}
-                className="mt-5 w-full min-h-[46px] rounded-xl bg-[#5D3A1A] text-sm font-semibold text-[#F6F0E6]"
-              >
-                Entendido
-              </button>
-            </div>
-          </div>
-        )}
+        <IOSInstallGuideModal
+          isOpen={showIOSGuide}
+          isInAppBrowser={isIOSInAppBrowser}
+          onClose={() => setShowIOSGuide(false)}
+        />
       </div>
     );
   }
