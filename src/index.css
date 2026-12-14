@@ -15,11 +15,14 @@
 @layer base {
   html,
   body {
+    width: 100%;
+    overflow-x: clip;
     font-family: var(--font-sans);
     background-color: #F6F0E6;
     color: #1E1E1E;
     -webkit-tap-highlight-color: transparent;
     -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
     overscroll-behavior-y: contain;
   }
 
@@ -37,7 +40,15 @@
   }
 }
 
-/* Prevent Safari/Chrome on iOS from auto-zooming on inputs < 16px */
+/* Prevent Android and iOS browsers from auto-zooming when focusing inputs < 16px */
+@media (hover: none) and (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
 @supports (-webkit-touch-callout: none) {
   input,
   select,

@@ -82,6 +82,33 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
           return;
         }
 
+        const videoTrack = stream.getVideoTracks()[0];
+        if (videoTrack && typeof videoTrack.getCapabilities === 'function') {
+          try {
+            const caps = videoTrack.getCapabilities() as MediaTrackCapabilities & {
+              focusMode?: string[];
+              zoom?: { min: number; max: number; step?: number };
+            };
+            const advancedConstraints: Array<Record<string, unknown>> = [];
+            if (Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) {
+              advancedConstraints.push({ focusMode: 'continuous' });
+            }
+            if (caps.zoom && typeof caps.zoom.min === 'number' && typeof caps.zoom.max === 'number') {
+              const autoZoom = Math.min(caps.zoom.max, Math.max(caps.zoom.min, 1.5));
+              if (autoZoom > caps.zoom.min) {
+                advancedConstraints.push({ zoom: autoZoom });
+              }
+            }
+            if (advancedConstraints.length > 0) {
+              await videoTrack.applyConstraints({
+                advanced: advancedConstraints as MediaTrackConstraintSet[],
+              });
+            }
+          } catch {
+            // Ignore unsupported camera zoom/focus constraints cleanly
+          }
+        }
+
         const video = videoRef.current;
         if (!video) return;
         video.setAttribute('playsinline', 'true');
@@ -89,6 +116,14 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
         video.muted = true;
         video.srcObject = stream;
         await video.play();
+
+        const tryDecodeCanvas = (ctx: CanvasRenderingContext2D, w: number, h: number): string | null => {
+          const imageData = ctx.getImageData(0, 0, w, h);
+          const decoded = jsQR(imageData.data, imageData.width, imageData.height, {
+            inversionAttempts: 'attemptBoth',
+          });
+          return decoded?.data ? extractClientId(decoded.data) : null;
+        };
 
         const scanFrame = (now: number) => {
           if (stopped) return;
@@ -105,17 +140,24 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
             const ctx = canvas.getContext('2d', { willReadFrequently: true });
             if (ctx) {
               ctx.drawImage(v, 0, 0, targetW, targetH);
-              const imageData = ctx.getImageData(0, 0, targetW, targetH);
-              const decoded = jsQR(imageData.data, imageData.width, imageData.height, {
-                inversionAttempts: 'attemptBoth',
-              });
-              if (decoded && decoded.data) {
-                const clientId = extractClientId(decoded.data);
-                if (clientId) {
-                  stopped = true;
-                  onScanSuccessRef.current(clientId);
-                  return;
-                }
+              let clientId = tryDecodeCanvas(ctx, targetW, targetH);
+
+              // Auto digital center-zoom pass for small QRs on Android & iOS
+              if (!clientId && Math.min(v.videoWidth, v.videoHeight) >= 480) {
+                const cropSize = Math.round(Math.min(v.videoWidth, v.videoHeight) * 0.58);
+                const sx = Math.round((v.videoWidth - cropSize) / 2);
+                const sy = Math.round((v.videoHeight - cropSize) / 2);
+                const zoomDim = Math.min(540, cropSize);
+                canvas.width = zoomDim;
+                canvas.height = zoomDim;
+                ctx.drawImage(v, sx, sy, cropSize, cropSize, 0, 0, zoomDim, zoomDim);
+                clientId = tryDecodeCanvas(ctx, zoomDim, zoomDim);
+              }
+
+              if (clientId) {
+                stopped = true;
+                onScanSuccessRef.current(clientId);
+                return;
               }
             }
           }
