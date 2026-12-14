@@ -798,7 +798,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const currentMonthName = MONTHS_ES[new Date().getMonth()]?.label || '';
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 pb-24 pt-4 sm:px-6 lg:pb-12">
+    <div className="mx-auto w-full max-w-6xl px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-4 sm:px-6 lg:pb-12">
       {/* Desktop Top Sub-Navigation */}
       <div className="mb-6 hidden lg:flex items-center justify-between gap-6 border-b border-[#5D3A1A]/12 pb-3">
         <div className="flex items-center gap-2">
@@ -945,7 +945,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           </div>
 
           {/* Filtros segmentados incluyendo "Te extrañamos (+30 días)" */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          <div className="scroll-ios flex items-center gap-1.5 overflow-x-auto pb-1">
             {(
               [
                 { id: 'todas', label: 'Todas las clientas' },
@@ -1493,7 +1493,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             if (e.target === e.currentTarget) setSelectedClient(null);
           }}
         >
-          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-[#9E6B3B]/35 bg-[#F6F0E6] p-5 sm:p-6 shadow-2xl">
+          <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto scroll-ios rounded-t-3xl sm:rounded-3xl border border-[#9E6B3B]/35 bg-[#F6F0E6] p-5 pb-safe sm:p-6 shadow-2xl">
             <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-[#5D3A1A]/20 sm:hidden" aria-hidden="true" />
 
             {/* Encabezado de Ficha en Bottom Sheet */}
@@ -1802,7 +1802,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-md rounded-t-3xl sm:rounded-3xl border border-[#9E6B3B]/30 bg-[#F6F0E6] p-6 shadow-2xl">
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto scroll-ios rounded-t-3xl sm:rounded-3xl border border-[#9E6B3B]/30 bg-[#F6F0E6] p-6 pb-safe shadow-2xl">
+            <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-[#5D3A1A]/20 sm:hidden" aria-hidden="true" />
             <div className="flex items-center justify-between gap-3">
               <h3 className="font-display text-2xl font-semibold text-[#5D3A1A]">
                 {clientModalMode === 'edit' ? 'Editar Clienta' : 'Registrar Nueva Clienta'}

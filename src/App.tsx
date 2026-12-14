@@ -85,9 +85,9 @@ export default function App() {
   }, [fetchConfig]);
 
   return (
-    <div className="min-h-screen bg-[#F6F0E6] text-[#1E1E1E] flex flex-col">
+    <div className="min-h-[100dvh] bg-[#F6F0E6] text-[#1E1E1E] flex flex-col">
       {/* Top Bar: Clean 3-zone header */}
-      <header className="sticky top-0 z-30 border-b border-[#5D3A1A]/12 bg-[#F6F0E6]/92 backdrop-blur-md">
+      <header className="sticky top-0 z-30 pt-safe border-b border-[#5D3A1A]/12 bg-[#F6F0E6]">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
           <button
             type="button"
@@ -95,9 +95,9 @@ export default function App() {
             className="inline-flex items-center gap-2.5 font-display text-xl sm:text-2xl font-semibold tracking-tight text-[#5D3A1A] whitespace-nowrap shrink-0 focus:outline-none"
           >
             <img
-              src="/logo-marobel.png?v=4"
+              src="/logo-marobel.png?v=5"
               alt={`Logo ${config.spaName}`}
-              className="h-8 w-8 sm:h-9 sm:w-9 object-contain shrink-0"
+              className="h-9 w-9 sm:h-10 sm:w-10 rounded-lg object-contain shrink-0"
             />
             <span>{config.spaName}</span>
           </button>

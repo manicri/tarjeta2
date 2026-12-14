@@ -69,7 +69,11 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
 
       try {
         stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' } },
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
           audio: false,
         });
 
@@ -80,6 +84,9 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
 
         const video = videoRef.current;
         if (!video) return;
+        video.setAttribute('playsinline', 'true');
+        video.setAttribute('webkit-playsinline', 'true');
+        video.muted = true;
         video.srcObject = stream;
         await video.play();
 
@@ -149,7 +156,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
       aria-modal="true"
       aria-labelledby="qr-scanner-title"
     >
-      <div className="w-full max-w-md rounded-t-3xl sm:rounded-3xl border border-[#9E6B3B]/30 bg-[#F6F0E6] p-5 sm:p-6 shadow-2xl">
+      <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto scroll-ios rounded-t-3xl sm:rounded-3xl border border-[#9E6B3B]/30 bg-[#F6F0E6] p-5 pb-safe sm:p-6 shadow-2xl">
         <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-[#5D3A1A]/20 sm:hidden" aria-hidden="true" />
 
         <div className="flex items-center justify-between gap-4">
@@ -185,6 +192,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
             <>
               <video
                 ref={videoRef}
+                autoPlay
                 playsInline
                 muted
                 className="h-full w-full object-cover"
@@ -203,7 +211,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
             type="text"
             value={manualCode}
             onChange={(e) => setManualCode(e.target.value)}
-            placeholder="O escribe el ID (ej. MRB-A1B2C3D4)"
+            placeholder="O escribe el ID (ej. MRB-7K4P)"
             className="min-h-[44px] flex-1 rounded-xl border border-[#9E6B3B]/35 bg-white/80 px-3.5 text-sm text-[#1E1E1E] placeholder:text-[#5D3A1A]/45 focus:border-[#5D3A1A] focus:outline-none"
           />
           <button

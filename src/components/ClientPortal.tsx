@@ -315,7 +315,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
     const claimWhatsAppUrl = buildClientClaimWhatsAppUrl(client, config);
 
     return (
-      <div className="mx-auto w-full max-w-5xl px-4 pb-12 pt-5 sm:px-6 lg:pt-8">
+      <div className="mx-auto w-full max-w-5xl px-4 pb-[calc(3rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:pt-8">
         {/* Top utility bar: Tier info + Discrete switch account button */}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 text-xs text-[#5D3A1A]/80 min-w-0">
@@ -540,20 +540,21 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
         {/* Guía rápida iOS */}
         {showIOSGuide && (
           <div
-            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1E1E1E]/50 backdrop-blur-sm p-4"
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1E1E1E]/50 backdrop-blur-sm p-0 sm:p-4"
             role="dialog"
             aria-modal="true"
             aria-labelledby="client-ios-install-title"
           >
-            <div className="w-full max-w-sm rounded-3xl border border-[#9E6B3B]/25 bg-[#F6F0E6] p-6 shadow-2xl">
+            <div className="w-full max-w-sm rounded-t-3xl sm:rounded-3xl border border-[#9E6B3B]/25 bg-[#F6F0E6] p-6 pb-safe shadow-2xl">
+              <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-[#5D3A1A]/20 sm:hidden" aria-hidden="true" />
               <div className="flex items-start justify-between gap-4">
                 <h3 id="client-ios-install-title" className="font-display text-2xl font-semibold text-[#5D3A1A]">
-                  Guardar tarjeta en iPhone
+                  Guardar tarjeta en iPhone o iPad
                 </h3>
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[#5D3A1A]/70 hover:bg-[#E5D7C5]"
+                  className="inline-flex h-11 w-11 items-center justify-center rounded-full text-[#5D3A1A]/70 hover:bg-[#E5D7C5]"
                   aria-label="Cerrar guía"
                 >
                   <X className="h-5 w-5" />
@@ -576,7 +577,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="mt-5 w-full min-h-[44px] rounded-xl bg-[#5D3A1A] text-sm font-semibold text-[#F6F0E6]"
+                className="mt-5 w-full min-h-[46px] rounded-xl bg-[#5D3A1A] text-sm font-semibold text-[#F6F0E6]"
               >
                 Entendido
               </button>
@@ -589,7 +590,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
 
   // Lookup or Self-Registration Screen
   return (
-    <div className="mx-auto w-full max-w-lg px-4 pb-16 pt-8 sm:px-6 lg:pt-14">
+    <div className="mx-auto w-full max-w-lg px-4 pb-[calc(4rem+env(safe-area-inset-bottom))] pt-8 sm:px-6 lg:pt-14">
       <div className="mb-6 text-center space-y-2">
         <p className="text-xs font-semibold tracking-[0.2em] text-[#9E6B3B] uppercase">
           Club de Fidelidad · {config.spaName}

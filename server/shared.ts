@@ -42,6 +42,17 @@ export const MONTH_NAMES_ES = [
   'Diciembre',
 ];
 
+const SHORT_CARD_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+export function generateShortCardId(): string {
+  const bytes = crypto.randomBytes(4);
+  let suffix = '';
+  for (let i = 0; i < 4; i++) {
+    suffix += SHORT_CARD_ALPHABET[bytes[i] % SHORT_CARD_ALPHABET.length];
+  }
+  return `MRB-${suffix}`;
+}
+
 export function normalizeCedula(value: string): string {
   return value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
 }

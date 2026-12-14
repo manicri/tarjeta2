@@ -13,11 +13,23 @@
 }
 
 @layer base {
-  html {
+  html,
+  body {
     font-family: var(--font-sans);
     background-color: #F6F0E6;
     color: #1E1E1E;
     -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    overscroll-behavior-y: contain;
+  }
+
+  button,
+  a,
+  [role="button"],
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
   }
 
   h1, h2, h3, .font-display {
@@ -25,7 +37,16 @@
   }
 }
 
-/* 3D Wallet Card Utilities */
+/* Prevent Safari/Chrome on iOS from auto-zooming on inputs < 16px */
+@supports (-webkit-touch-callout: none) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* 3D Wallet Card Utilities (WebKit / Safari safe) */
 .card-perspective {
   perspective: 1200px;
   -webkit-perspective: 1200px;
@@ -34,7 +55,6 @@
 .card-preserve-3d {
   transform-style: preserve-3d;
   -webkit-transform-style: preserve-3d;
-  will-change: transform;
 }
 
 .card-backface-hidden {
@@ -43,11 +63,13 @@
 }
 
 .card-face-front {
-  transform: rotateY(0deg) translateZ(1px);
+  transform: rotateY(0deg) translate3d(0, 0, 1px);
+  -webkit-transform: rotateY(0deg) translate3d(0, 0, 1px);
 }
 
 .card-face-back {
-  transform: rotateY(180deg) translateZ(1px);
+  transform: rotateY(180deg) translate3d(0, 0, 1px);
+  -webkit-transform: rotateY(180deg) translate3d(0, 0, 1px);
 }
 
 /* Boutique gold badge subtle sheen */
@@ -79,6 +101,20 @@
   }
 }
 
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
 .pb-safe {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.px-safe {
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-right: max(1rem, env(safe-area-inset-right));
+}
+
+.scroll-ios {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }

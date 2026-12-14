@@ -18,6 +18,7 @@ import {
   DEFAULT_WHATSAPP_TEMPLATE_REMINDER,
   DEFAULT_WHATSAPP_TEMPLATE_WELCOME,
   formatFechaNacimiento,
+  generateShortCardId,
   hashPin,
   mapRawClientToCardData,
   normalizeCedula,
@@ -480,7 +481,12 @@ export async function registerClient(input: {
     return { ok: false, error: 'Ya existe una tarjeta registrada con ese celular. Búscala arriba para ver tus corazones.', status: 409 };
   }
 
-  const id = `MRB-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+  let id = generateShortCardId();
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const dupId = db.prepare('SELECT 1 FROM clientes WHERE id = ?').get(id);
+    if (!dupId) break;
+    id = generateShortCardId();
+  }
   const now = new Date().toISOString();
   const fechaNac = formatFechaNacimiento(input.birthDay, input.birthMonth, input.birthYear);
 
