@@ -179,6 +179,51 @@ export interface RawClientRow {
   updated_at: string;
 }
 
+export const DEFAULT_ALERT_EMAIL_PRIMARY = 'adridel2300@gmail.com';
+
+export function isValidEmail(value: string): boolean {
+  const clean = value.trim().toLowerCase();
+  if (!clean || clean.length > 160) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clean);
+}
+
+export function maskCedula(value: string): string {
+  const clean = value.trim();
+  if (clean.length <= 4) return '••••';
+  return `••••${clean.slice(-4)}`;
+}
+
+export function maskEmail(email: string): string {
+  const clean = email.trim();
+  const at = clean.indexOf('@');
+  if (at <= 1) return '***';
+  const local = clean.slice(0, at);
+  const domain = clean.slice(at + 1);
+  return `${local.slice(0, 2)}***@${domain}`;
+}
+
+export function parseDeviceSummary(userAgent: string): string {
+  const ua = (userAgent || '').trim();
+  if (!ua) return 'Dispositivo desconocido';
+
+  let os = 'Equipo';
+  if (/iPhone/i.test(ua)) os = 'iPhone';
+  else if (/iPad/i.test(ua)) os = 'iPad';
+  else if (/Android/i.test(ua)) os = 'Android';
+  else if (/Windows/i.test(ua)) os = 'Windows';
+  else if (/Macintosh|Mac OS X/i.test(ua)) os = 'Mac';
+  else if (/Linux/i.test(ua)) os = 'Linux';
+
+  let browser = 'Navegador';
+  if (/Edg\//i.test(ua)) browser = 'Edge';
+  else if (/OPR\/|Opera/i.test(ua)) browser = 'Opera';
+  else if (/CriOS|Chrome\//i.test(ua)) browser = 'Chrome';
+  else if (/FxiOS|Firefox\//i.test(ua)) browser = 'Firefox';
+  else if (/Safari\//i.test(ua) && !/Chrome|Chromium/i.test(ua)) browser = 'Safari';
+
+  return `${os} · ${browser}`;
+}
+
 export function mapRawClientToCardData(
   row: RawClientRow,
   memberNumber: number,
@@ -195,7 +240,7 @@ export function mapRawClientToCardData(
     id: row.id,
     memberNumber: Math.max(1, memberNumber),
     nombre: row.nombre,
-    cedula: row.cedula,
+    cedula: maskCedula(row.cedula),
     birthDay: row.birth_day,
     birthMonth: row.birth_month,
     fechaNacimientoLabel: formatFechaLabel(row.birth_day, row.birth_month),
@@ -211,3 +256,4 @@ export function mapRawClientToCardData(
     history,
   };
 }
+

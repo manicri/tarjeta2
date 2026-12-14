@@ -96,4 +96,54 @@ export interface AdminAuthStatus {
   pinConfigured: boolean;
   envPinActive: boolean;
   adminEmail: string;
+  requireLoginApproval?: boolean;
+  smtpConfigured?: boolean;
+  alertEmailsConfigured?: number;
 }
+
+export interface AdminSecurityConfig {
+  alertEmailPrimary: string;
+  alertEmailSecondary: string;
+  requireLoginApproval: boolean;
+  smtpConfigured: boolean;
+}
+
+export type SecurityEventType =
+  | 'login_success'
+  | 'login_failed'
+  | 'login_locked'
+  | 'login_pending'
+  | 'login_approved'
+  | 'login_rejected'
+  | 'alert_email_sent'
+  | 'alert_email_failed'
+  | 'config_changed';
+
+export interface SecurityLogEntry {
+  id: string;
+  eventType: SecurityEventType;
+  status: 'ok' | 'warning' | 'blocked' | 'pending';
+  ipAddress: string;
+  userAgent: string;
+  deviceSummary: string;
+  details: string;
+  actor: string;
+  createdAt: string;
+}
+
+export interface PendingLoginRequest {
+  id: string;
+  status: 'pending' | 'approved' | 'rejected' | 'expired';
+  ipAddress: string;
+  deviceSummary: string;
+  approvedBy: string | null;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface AdminSecurityOverview {
+  config: AdminSecurityConfig;
+  pendingRequests: PendingLoginRequest[];
+  logs: SecurityLogEntry[];
+}
+

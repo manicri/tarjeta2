@@ -69,12 +69,20 @@ CREATE TABLE IF NOT EXISTS public.spa_config (
   whatsapp_number TEXT NOT NULL DEFAULT '',
   services_json JSONB NOT NULL,
   admin_email TEXT NOT NULL,
+  alert_email_primary TEXT NOT NULL DEFAULT 'adridel2300@gmail.com',
+  alert_email_secondary TEXT NOT NULL DEFAULT '',
+  require_login_approval BOOLEAN NOT NULL DEFAULT TRUE,
   admin_pin_hash TEXT,
   whatsapp_template_welcome TEXT NOT NULL DEFAULT '',
   whatsapp_template_birthday TEXT NOT NULL DEFAULT '',
   whatsapp_template_reminder TEXT NOT NULL DEFAULT '',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.spa_config
+  ADD COLUMN IF NOT EXISTS alert_email_primary TEXT NOT NULL DEFAULT 'adridel2300@gmail.com',
+  ADD COLUMN IF NOT EXISTS alert_email_secondary TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS require_login_approval BOOLEAN NOT NULL DEFAULT TRUE;
 
 INSERT INTO public.spa_config (
   id,
@@ -84,6 +92,9 @@ INSERT INTO public.spa_config (
   whatsapp_number,
   services_json,
   admin_email,
+  alert_email_primary,
+  alert_email_secondary,
+  require_login_approval,
   admin_pin_hash,
   whatsapp_template_welcome,
   whatsapp_template_birthday,
@@ -97,6 +108,9 @@ INSERT INTO public.spa_config (
   '',
   '["Uñas","Cabello","Cejas","Pestañas","Limpieza Facial","Masaje","Makeup"]'::jsonb,
   'adridel2300@gmail.com',
+  'adridel2300@gmail.com',
+  '',
+  TRUE,
   NULL,
   '¡Bienvenida a {spaName}, {nombre}! Ya está activa tu tarjeta digital de fidelidad. Con cada visita sumas un corazón y al completar 10 recibes: {reward}. ¡Te esperamos pronto!',
   '¡Feliz cumpleaños, {nombre}! En {spaName} queremos celebrar contigo tu mes especial. Tienes disponible tu regalo de cumpleaños: {reward}. Escríbenos para agendar tu cita y consentirte.',
@@ -105,11 +119,55 @@ INSERT INTO public.spa_config (
 ) ON CONFLICT (id) DO UPDATE SET
   services_json = COALESCE(public.spa_config.services_json, '["Uñas","Cabello","Cejas","Pestañas","Limpieza Facial","Masaje","Makeup"]'::jsonb);
 
+CREATE TABLE IF NOT EXISTS public.admin_login_requests (
+  id TEXT PRIMARY KEY,
+  request_secret_hash TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'expired')),
+  ip_address TEXT NOT NULL,
+  user_agent TEXT NOT NULL DEFAULT '',
+  device_summary TEXT NOT NULL DEFAULT '',
+  approved_by TEXT,
+  expires_at TIMESTAMPTZ NOT NULL,
+  decided_at TIMESTAMPTZ,
+  consumed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_admin_login_requests_created
+  ON public.admin_login_requests (created_at DESC);
+
+CREATE TABLE IF NOT EXISTS public.security_logs (
+  id TEXT PRIMARY KEY,
+  event_type TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('ok', 'warning', 'blocked', 'pending')),
+  ip_address TEXT NOT NULL,
+  user_agent TEXT NOT NULL DEFAULT '',
+  device_summary TEXT NOT NULL DEFAULT '',
+  details TEXT NOT NULL,
+  actor TEXT NOT NULL DEFAULT 'Sistema',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_security_logs_created
+  ON public.security_logs (created_at DESC);
+
+CREATE TABLE IF NOT EXISTS public.security_rate_limits (
+  key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL DEFAULT 0,
+  window_start BIGINT NOT NULL,
+  lock_until BIGINT NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- Seguridad: activar RLS sin acceso directo público desde el navegador;
 -- únicamente las Netlify Functions / backend con service_role leen y escriben datos.
 ALTER TABLE public.clientes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.movimientos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.canjes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.spa_config ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.admin_login_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.security_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.security_rate_limits ENABLE ROW LEVEL SECURITY;
 
 NOTIFY pgrst, 'reload schema';
+

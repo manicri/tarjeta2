@@ -1,10 +1,14 @@
 import type {
   AdminAuthStatus,
   AdminDashboardStats,
+  AdminSecurityConfig,
+  AdminSecurityOverview,
   AuditEntry,
   BirthdayClientRecord,
   ClientAdminRecord,
   ClientCardData,
+  PendingLoginRequest,
+  SecurityEventType,
   SpaConfigPublic,
 } from '../src/types.ts';
 import { StoreConfigurationError } from './shared.ts';
@@ -12,9 +16,16 @@ import * as supabaseStore from './supabase-store.ts';
 
 export { StoreConfigurationError };
 
+export interface LoginRequestRecord extends PendingLoginRequest {
+  requestSecretHash: string;
+  userAgent: string;
+  consumedAt: string | null;
+}
+
 export interface LoyaltyStore {
   getPublicConfig: () => Promise<SpaConfigPublic>;
   getAdminAuthMeta: () => Promise<AdminAuthStatus>;
+  getAdminSecurityConfig: () => Promise<AdminSecurityConfig>;
   claimInitialPin: (pin: string) => Promise<{ ok: true } | { ok: false; error: string; status: number }>;
   verifyAdminPin: (pin: string) => Promise<boolean>;
   updateSpaConfig: (input: {
@@ -24,9 +35,47 @@ export interface LoyaltyStore {
     whatsappTemplateWelcome?: string;
     whatsappTemplateBirthday?: string;
     whatsappTemplateReminder?: string;
+    alertEmailPrimary?: string;
+    alertEmailSecondary?: string;
+    requireLoginApproval?: boolean;
     services: string[];
     newPin?: string;
   }) => Promise<{ ok: true; config: SpaConfigPublic } | { ok: false; error: string }>;
+  checkRateLimit: (
+    key: string,
+    maxRequests: number,
+    windowMs: number
+  ) => Promise<{ allowed: boolean; retryAfterSec: number }>;
+  getFailedLoginState: (ip: string) => Promise<{ count: number; lockUntil: number }>;
+  recordFailedLoginAttempt: (ip: string) => Promise<{ count: number; lockUntil: number }>;
+  clearFailedLoginAttempts: (ip: string) => Promise<void>;
+  createLoginRequest: (input: {
+    ipAddress: string;
+    userAgent: string;
+    deviceSummary: string;
+    requestSecretHash: string;
+    expiresAt: string;
+  }) => Promise<PendingLoginRequest>;
+  getLoginRequestById: (id: string) => Promise<LoginRequestRecord | null>;
+  decideLoginRequest: (
+    id: string,
+    decision: 'approved' | 'rejected',
+    actor: string
+  ) => Promise<
+    | { ok: true; request: PendingLoginRequest }
+    | { ok: false; reason: 'not_found' | 'expired' | 'already_decided'; request?: PendingLoginRequest }
+  >;
+  consumeApprovedLoginRequest: (id: string, requestSecretHash: string) => Promise<boolean>;
+  recordSecurityLog: (input: {
+    eventType: SecurityEventType;
+    status: 'ok' | 'warning' | 'blocked' | 'pending';
+    ipAddress: string;
+    userAgent: string;
+    deviceSummary: string;
+    details: string;
+    actor: string;
+  }) => Promise<void>;
+  listSecurityOverview: () => Promise<AdminSecurityOverview>;
   findClientPublicByQuery: (rawQuery: string) => Promise<ClientCardData | null>;
   getClientPublicById: (id: string) => Promise<ClientCardData | null>;
   getClientAdminById: (id: string) => Promise<ClientAdminRecord | null>;

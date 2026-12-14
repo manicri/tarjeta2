@@ -4,15 +4,23 @@ import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite';
 import type {
   AdminAuthStatus,
   AdminDashboardStats,
+  AdminSecurityConfig,
+  AdminSecurityOverview,
   AuditEntry,
   BirthdayClientRecord,
   ClientAdminRecord,
   ClientCardData,
   ClientHistoryEntry,
+  PendingLoginRequest,
+  SecurityEventType,
+  SecurityLogEntry,
   SpaConfigPublic,
 } from '../src/types.ts';
+import type { LoginRequestRecord } from './db.ts';
+import { isSmtpConfigured } from './mailer.ts';
 import {
   buildHistoryEntries,
+  DEFAULT_ALERT_EMAIL_PRIMARY,
   DEFAULT_SERVICES,
   DEFAULT_WHATSAPP_TEMPLATE_BIRTHDAY,
   DEFAULT_WHATSAPP_TEMPLATE_REMINDER,
@@ -20,6 +28,7 @@ import {
   formatFechaNacimiento,
   generateShortCardId,
   hashPin,
+  isValidEmail,
   mapRawClientToCardData,
   normalizeCedula,
   normalizePhone,
@@ -35,6 +44,9 @@ interface ConfigRow {
   reward_birthday: string;
   services_json: string;
   admin_email: string;
+  alert_email_primary: string | null;
+  alert_email_secondary: string | null;
+  require_login_approval: number | null;
   admin_pin_hash: string | null;
   whatsapp_number: string;
   whatsapp_template_welcome: string | null;
@@ -116,6 +128,47 @@ async function getDb(): Promise<DatabaseSyncType> {
       whatsapp_template_welcome TEXT NOT NULL DEFAULT '',
       whatsapp_template_birthday TEXT NOT NULL DEFAULT '',
       whatsapp_template_reminder TEXT NOT NULL DEFAULT '',
+      alert_email_primary TEXT NOT NULL DEFAULT 'adridel2300@gmail.com',
+      alert_email_secondary TEXT NOT NULL DEFAULT '',
+      require_login_approval INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS admin_login_requests (
+      id TEXT PRIMARY KEY,
+      request_secret_hash TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'expired')),
+      ip_address TEXT NOT NULL,
+      user_agent TEXT NOT NULL DEFAULT '',
+      device_summary TEXT NOT NULL DEFAULT '',
+      approved_by TEXT,
+      expires_at TEXT NOT NULL,
+      decided_at TEXT,
+      consumed_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_admin_login_requests_created ON admin_login_requests(created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS security_logs (
+      id TEXT PRIMARY KEY,
+      event_type TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('ok', 'warning', 'blocked', 'pending')),
+      ip_address TEXT NOT NULL,
+      user_agent TEXT NOT NULL DEFAULT '',
+      device_summary TEXT NOT NULL DEFAULT '',
+      details TEXT NOT NULL,
+      actor TEXT NOT NULL DEFAULT 'Sistema',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_security_logs_created ON security_logs(created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS security_rate_limits (
+      key TEXT PRIMARY KEY,
+      count INTEGER NOT NULL DEFAULT 0,
+      window_start INTEGER NOT NULL,
+      lock_until INTEGER NOT NULL DEFAULT 0,
       updated_at TEXT NOT NULL
     );
   `);
@@ -133,20 +186,32 @@ async function getDb(): Promise<DatabaseSyncType> {
   if (!spaConfigCols.some((c) => c.name === 'whatsapp_template_reminder')) {
     db.exec(`ALTER TABLE spa_config ADD COLUMN whatsapp_template_reminder TEXT NOT NULL DEFAULT '${DEFAULT_WHATSAPP_TEMPLATE_REMINDER}'`);
   }
+  if (!spaConfigCols.some((c) => c.name === 'alert_email_primary')) {
+    db.exec(`ALTER TABLE spa_config ADD COLUMN alert_email_primary TEXT NOT NULL DEFAULT '${DEFAULT_ALERT_EMAIL_PRIMARY}'`);
+  }
+  if (!spaConfigCols.some((c) => c.name === 'alert_email_secondary')) {
+    db.exec("ALTER TABLE spa_config ADD COLUMN alert_email_secondary TEXT NOT NULL DEFAULT ''");
+  }
+  if (!spaConfigCols.some((c) => c.name === 'require_login_approval')) {
+    db.exec('ALTER TABLE spa_config ADD COLUMN require_login_approval INTEGER NOT NULL DEFAULT 1');
+  }
 
   const existingConfig = db.prepare('SELECT id FROM spa_config WHERE id = 1').get();
   if (!existingConfig) {
     db.prepare(
       `INSERT INTO spa_config (
-        id, spa_name, reward_5_hearts, reward_birthday, services_json, admin_email, admin_pin_hash, whatsapp_number, whatsapp_template_welcome, whatsapp_template_birthday, whatsapp_template_reminder, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        id, spa_name, reward_5_hearts, reward_birthday, services_json, admin_email, alert_email_primary, alert_email_secondary, require_login_approval, admin_pin_hash, whatsapp_number, whatsapp_template_welcome, whatsapp_template_birthday, whatsapp_template_reminder, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       1,
       'Marobel Studio',
       'Servicio de Manicure Spa o 50% de descuento en tu ritual favorito',
       'Ritual facial hidratante express de cortesía en tu mes especial',
       JSON.stringify(DEFAULT_SERVICES),
-      'adridel2300@gmail.com',
+      DEFAULT_ALERT_EMAIL_PRIMARY,
+      DEFAULT_ALERT_EMAIL_PRIMARY,
+      '',
+      1,
       null,
       '',
       DEFAULT_WHATSAPP_TEMPLATE_WELCOME,
@@ -230,6 +295,7 @@ function toClientCardDataSync(db: DatabaseSyncType, row: RawClientRow): ClientCa
 function toClientAdminRecordSync(db: DatabaseSyncType, row: RawClientRow): ClientAdminRecord {
   return {
     ...toClientCardDataSync(db, row),
+    cedula: row.cedula,
     celular: row.celular,
     birthYear: row.birth_year,
   };
@@ -261,15 +327,46 @@ export async function getPublicConfig(): Promise<SpaConfigPublic> {
 
 export async function getAdminAuthMeta(): Promise<AdminAuthStatus> {
   const db = await getDb();
-  const row = db.prepare('SELECT admin_email, admin_pin_hash FROM spa_config WHERE id = 1').get() as {
+  const row = db
+    .prepare(
+      'SELECT admin_email, admin_pin_hash, alert_email_primary, alert_email_secondary, require_login_approval FROM spa_config WHERE id = 1'
+    )
+    .get() as {
     admin_email: string;
     admin_pin_hash: string | null;
+    alert_email_primary: string | null;
+    alert_email_secondary: string | null;
+    require_login_approval: number | null;
   };
   const envPin = (process.env.ADMIN_PIN || '').trim();
+  const emails = [row.alert_email_primary || row.admin_email || '', row.alert_email_secondary || ''].filter(
+    isValidEmail
+  );
   return {
     pinConfigured: envPin.length > 0 || Boolean(row.admin_pin_hash),
     envPinActive: envPin.length > 0,
     adminEmail: row.admin_email,
+    requireLoginApproval: row.require_login_approval !== 0,
+    smtpConfigured: isSmtpConfigured(),
+    alertEmailsConfigured: emails.length,
+  };
+}
+
+export async function getAdminSecurityConfig(): Promise<AdminSecurityConfig> {
+  const db = await getDb();
+  const row = db
+    .prepare('SELECT admin_email, alert_email_primary, alert_email_secondary, require_login_approval FROM spa_config WHERE id = 1')
+    .get() as {
+    admin_email: string;
+    alert_email_primary: string | null;
+    alert_email_secondary: string | null;
+    require_login_approval: number | null;
+  };
+  return {
+    alertEmailPrimary: (row.alert_email_primary ?? row.admin_email ?? DEFAULT_ALERT_EMAIL_PRIMARY).trim(),
+    alertEmailSecondary: (row.alert_email_secondary ?? '').trim(),
+    requireLoginApproval: row.require_login_approval !== 0,
+    smtpConfigured: isSmtpConfigured(),
   };
 }
 
@@ -319,6 +416,9 @@ export async function updateSpaConfig(input: {
   whatsappTemplateWelcome?: string;
   whatsappTemplateBirthday?: string;
   whatsappTemplateReminder?: string;
+  alertEmailPrimary?: string;
+  alertEmailSecondary?: string;
+  requireLoginApproval?: boolean;
   services: string[];
   newPin?: string;
 }): Promise<{ ok: true; config: SpaConfigPublic } | { ok: false; error: string }> {
@@ -347,7 +447,27 @@ export async function updateSpaConfig(input: {
   }
 
   const db = await getDb();
+  const currentSec = await getAdminSecurityConfig();
+  const alertEmailPrimary =
+    input.alertEmailPrimary !== undefined ? input.alertEmailPrimary.trim().toLowerCase() : currentSec.alertEmailPrimary;
+  const alertEmailSecondary =
+    input.alertEmailSecondary !== undefined ? input.alertEmailSecondary.trim().toLowerCase() : currentSec.alertEmailSecondary;
+  const requireLoginApproval =
+    input.requireLoginApproval !== undefined ? Boolean(input.requireLoginApproval) : currentSec.requireLoginApproval;
+
+  if (alertEmailPrimary && !isValidEmail(alertEmailPrimary)) {
+    return { ok: false, error: 'El correo principal de alertas no es válido.' };
+  }
+  if (alertEmailSecondary && !isValidEmail(alertEmailSecondary)) {
+    return { ok: false, error: 'El segundo correo de alertas (respaldo / tía) no es válido.' };
+  }
+  if (requireLoginApproval && !alertEmailPrimary && !alertEmailSecondary) {
+    return { ok: false, error: 'Ingresa al menos un correo de seguridad si deseas exigir aprobación al iniciar sesión.' };
+  }
+
   const now = new Date().toISOString();
+  const adminEmail = alertEmailPrimary || alertEmailSecondary || DEFAULT_ALERT_EMAIL_PRIMARY;
+
   if (input.newPin && input.newPin.trim().length > 0) {
     const pin = input.newPin.trim();
     if (!/^\d{4,6}$/.test(pin)) {
@@ -359,15 +479,310 @@ export async function updateSpaConfig(input: {
     }
     const pinHash = hashPin(pin);
     db.prepare(
-      'UPDATE spa_config SET reward_5_hearts = ?, reward_birthday = ?, whatsapp_number = ?, whatsapp_template_welcome = ?, whatsapp_template_birthday = ?, whatsapp_template_reminder = ?, services_json = ?, admin_pin_hash = ?, updated_at = ? WHERE id = 1'
-    ).run(reward5, rewardBday, whatsappNumber, whatsappTemplateWelcome, whatsappTemplateBirthday, whatsappTemplateReminder, JSON.stringify(services), pinHash, now);
+      'UPDATE spa_config SET reward_5_hearts = ?, reward_birthday = ?, whatsapp_number = ?, whatsapp_template_welcome = ?, whatsapp_template_birthday = ?, whatsapp_template_reminder = ?, admin_email = ?, alert_email_primary = ?, alert_email_secondary = ?, require_login_approval = ?, services_json = ?, admin_pin_hash = ?, updated_at = ? WHERE id = 1'
+    ).run(
+      reward5,
+      rewardBday,
+      whatsappNumber,
+      whatsappTemplateWelcome,
+      whatsappTemplateBirthday,
+      whatsappTemplateReminder,
+      adminEmail,
+      alertEmailPrimary,
+      alertEmailSecondary,
+      requireLoginApproval ? 1 : 0,
+      JSON.stringify(services),
+      pinHash,
+      now
+    );
   } else {
     db.prepare(
-      'UPDATE spa_config SET reward_5_hearts = ?, reward_birthday = ?, whatsapp_number = ?, whatsapp_template_welcome = ?, whatsapp_template_birthday = ?, whatsapp_template_reminder = ?, services_json = ?, updated_at = ? WHERE id = 1'
-    ).run(reward5, rewardBday, whatsappNumber, whatsappTemplateWelcome, whatsappTemplateBirthday, whatsappTemplateReminder, JSON.stringify(services), now);
+      'UPDATE spa_config SET reward_5_hearts = ?, reward_birthday = ?, whatsapp_number = ?, whatsapp_template_welcome = ?, whatsapp_template_birthday = ?, whatsapp_template_reminder = ?, admin_email = ?, alert_email_primary = ?, alert_email_secondary = ?, require_login_approval = ?, services_json = ?, updated_at = ? WHERE id = 1'
+    ).run(
+      reward5,
+      rewardBday,
+      whatsappNumber,
+      whatsappTemplateWelcome,
+      whatsappTemplateBirthday,
+      whatsappTemplateReminder,
+      adminEmail,
+      alertEmailPrimary,
+      alertEmailSecondary,
+      requireLoginApproval ? 1 : 0,
+      JSON.stringify(services),
+      now
+    );
   }
 
   return { ok: true, config: await getPublicConfig() };
+}
+
+export async function checkRateLimit(
+  key: string,
+  maxRequests: number,
+  windowMs: number
+): Promise<{ allowed: boolean; retryAfterSec: number }> {
+  const db = await getDb();
+  const nowMs = Date.now();
+  const row = db
+    .prepare('SELECT count, window_start, lock_until FROM security_rate_limits WHERE key = ?')
+    .get(key) as { count: number; window_start: number; lock_until: number } | undefined;
+
+  if (!row || nowMs - row.window_start >= windowMs) {
+    db.prepare(
+      `INSERT INTO security_rate_limits (key, count, window_start, lock_until, updated_at)
+       VALUES (?, 1, ?, 0, ?)
+       ON CONFLICT(key) DO UPDATE SET count = 1, window_start = excluded.window_start, lock_until = 0, updated_at = excluded.updated_at`
+    ).run(key, nowMs, new Date(nowMs).toISOString());
+    return { allowed: true, retryAfterSec: 0 };
+  }
+
+  if (row.count >= maxRequests) {
+    const retryAfterSec = Math.max(1, Math.ceil((row.window_start + windowMs - nowMs) / 1000));
+    return { allowed: false, retryAfterSec };
+  }
+
+  db.prepare('UPDATE security_rate_limits SET count = count + 1, updated_at = ? WHERE key = ?').run(
+    new Date(nowMs).toISOString(),
+    key
+  );
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+export async function getFailedLoginState(ip: string): Promise<{ count: number; lockUntil: number }> {
+  const db = await getDb();
+  const key = `admin_fail:${ip}`;
+  const nowMs = Date.now();
+  const row = db
+    .prepare('SELECT count, window_start, lock_until FROM security_rate_limits WHERE key = ?')
+    .get(key) as { count: number; window_start: number; lock_until: number } | undefined;
+
+  if (!row) return { count: 0, lockUntil: 0 };
+  if (nowMs - row.window_start > 15 * 60_000 && row.lock_until <= nowMs) {
+    return { count: 0, lockUntil: 0 };
+  }
+  return { count: Number(row.count || 0), lockUntil: Number(row.lock_until || 0) };
+}
+
+export async function recordFailedLoginAttempt(ip: string): Promise<{ count: number; lockUntil: number }> {
+  const db = await getDb();
+  const key = `admin_fail:${ip}`;
+  const nowMs = Date.now();
+  const existing = await getFailedLoginState(ip);
+  const nextCount = existing.count + 1;
+  const lockUntil = nextCount >= 5 ? nowMs + (nextCount >= 8 ? 5 * 60_000 : 60_000) : 0;
+
+  db.prepare(
+    `INSERT INTO security_rate_limits (key, count, window_start, lock_until, updated_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET
+       count = excluded.count,
+       window_start = CASE WHEN ? - security_rate_limits.window_start > 900000 THEN excluded.window_start ELSE security_rate_limits.window_start END,
+       lock_until = excluded.lock_until,
+       updated_at = excluded.updated_at`
+  ).run(key, nextCount, nowMs, lockUntil, new Date(nowMs).toISOString(), nowMs);
+
+  return { count: nextCount, lockUntil };
+}
+
+export async function clearFailedLoginAttempts(ip: string): Promise<void> {
+  const db = await getDb();
+  db.prepare('DELETE FROM security_rate_limits WHERE key = ?').run(`admin_fail:${ip}`);
+}
+
+export async function createLoginRequest(input: {
+  ipAddress: string;
+  userAgent: string;
+  deviceSummary: string;
+  requestSecretHash: string;
+  expiresAt: string;
+}): Promise<PendingLoginRequest> {
+  const db = await getDb();
+  const id = `REQ-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+  const nowIso = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO admin_login_requests (
+      id, request_secret_hash, status, ip_address, user_agent, device_summary, approved_by, expires_at, decided_at, consumed_at, created_at
+    ) VALUES (?, ?, 'pending', ?, ?, ?, NULL, ?, NULL, NULL, ?)`
+  ).run(id, input.requestSecretHash, input.ipAddress, input.userAgent.slice(0, 300), input.deviceSummary, input.expiresAt, nowIso);
+
+  return {
+    id,
+    status: 'pending',
+    ipAddress: input.ipAddress,
+    deviceSummary: input.deviceSummary,
+    approvedBy: null,
+    expiresAt: input.expiresAt,
+    createdAt: nowIso,
+  };
+}
+
+export async function getLoginRequestById(id: string): Promise<LoginRequestRecord | null> {
+  const db = await getDb();
+  const row = db.prepare('SELECT * FROM admin_login_requests WHERE id = ?').get(id) as
+    | {
+        id: string;
+        request_secret_hash: string;
+        status: 'pending' | 'approved' | 'rejected' | 'expired';
+        ip_address: string;
+        user_agent: string;
+        device_summary: string;
+        approved_by: string | null;
+        expires_at: string;
+        decided_at: string | null;
+        consumed_at: string | null;
+        created_at: string;
+      }
+    | undefined;
+  if (!row) return null;
+
+  let effectiveStatus = row.status;
+  if (effectiveStatus === 'pending' && new Date(row.expires_at).getTime() <= Date.now()) {
+    effectiveStatus = 'expired';
+    db.prepare("UPDATE admin_login_requests SET status = 'expired' WHERE id = ? AND status = 'pending'").run(id);
+  }
+
+  return {
+    id: row.id,
+    requestSecretHash: row.request_secret_hash,
+    status: effectiveStatus,
+    ipAddress: row.ip_address,
+    userAgent: row.user_agent,
+    deviceSummary: row.device_summary,
+    approvedBy: row.approved_by,
+    expiresAt: row.expires_at,
+    consumedAt: row.consumed_at,
+    createdAt: row.created_at,
+  };
+}
+
+export async function decideLoginRequest(
+  id: string,
+  decision: 'approved' | 'rejected',
+  actor: string
+): Promise<
+  | { ok: true; request: PendingLoginRequest }
+  | { ok: false; reason: 'not_found' | 'expired' | 'already_decided'; request?: PendingLoginRequest }
+> {
+  const existing = await getLoginRequestById(id);
+  if (!existing) return { ok: false, reason: 'not_found' };
+  if (existing.status === 'expired') return { ok: false, reason: 'expired', request: existing };
+  if (existing.status !== 'pending') return { ok: false, reason: 'already_decided', request: existing };
+
+  const db = await getDb();
+  const nowIso = new Date().toISOString();
+  const res = db
+    .prepare(
+      "UPDATE admin_login_requests SET status = ?, approved_by = ?, decided_at = ? WHERE id = ? AND status = 'pending'"
+    )
+    .run(decision, actor.trim().slice(0, 160), nowIso, id);
+
+  if (res.changes === 0) {
+    const latest = await getLoginRequestById(id);
+    return { ok: false, reason: 'already_decided', request: latest || existing };
+  }
+
+  const updated = await getLoginRequestById(id);
+  return { ok: true, request: updated! };
+}
+
+export async function consumeApprovedLoginRequest(id: string, requestSecretHash: string): Promise<boolean> {
+  const db = await getDb();
+  const nowIso = new Date().toISOString();
+  const res = db
+    .prepare(
+      "UPDATE admin_login_requests SET consumed_at = ? WHERE id = ? AND request_secret_hash = ? AND status = 'approved' AND consumed_at IS NULL AND expires_at > ?"
+    )
+    .run(nowIso, id, requestSecretHash, nowIso);
+  return res.changes > 0;
+}
+
+export async function recordSecurityLog(input: {
+  eventType: SecurityEventType;
+  status: 'ok' | 'warning' | 'blocked' | 'pending';
+  ipAddress: string;
+  userAgent: string;
+  deviceSummary: string;
+  details: string;
+  actor: string;
+}): Promise<void> {
+  const db = await getDb();
+  const id = `SEC-${crypto.randomUUID()}`;
+  db.prepare(
+    `INSERT INTO security_logs (id, event_type, status, ip_address, user_agent, device_summary, details, actor, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    id,
+    input.eventType,
+    input.status,
+    input.ipAddress.slice(0, 80),
+    input.userAgent.slice(0, 300),
+    input.deviceSummary.slice(0, 120),
+    input.details.slice(0, 300),
+    input.actor.slice(0, 160),
+    new Date().toISOString()
+  );
+}
+
+export async function listSecurityOverview(): Promise<AdminSecurityOverview> {
+  const db = await getDb();
+  const config = await getAdminSecurityConfig();
+  const nowIso = new Date().toISOString();
+  db.prepare("UPDATE admin_login_requests SET status = 'expired' WHERE status = 'pending' AND expires_at <= ?").run(nowIso);
+
+  const pendingRows = db
+    .prepare(
+      "SELECT id, status, ip_address, device_summary, approved_by, expires_at, created_at FROM admin_login_requests WHERE status = 'pending' ORDER BY created_at DESC LIMIT 20"
+    )
+    .all() as Array<{
+    id: string;
+    status: 'pending' | 'approved' | 'rejected' | 'expired';
+    ip_address: string;
+    device_summary: string;
+    approved_by: string | null;
+    expires_at: string;
+    created_at: string;
+  }>;
+
+  const logRows = db
+    .prepare(
+      'SELECT id, event_type, status, ip_address, user_agent, device_summary, details, actor, created_at FROM security_logs ORDER BY created_at DESC LIMIT 80'
+    )
+    .all() as Array<{
+    id: string;
+    event_type: SecurityEventType;
+    status: 'ok' | 'warning' | 'blocked' | 'pending';
+    ip_address: string;
+    user_agent: string;
+    device_summary: string;
+    details: string;
+    actor: string;
+    created_at: string;
+  }>;
+
+  return {
+    config,
+    pendingRequests: pendingRows.map((r) => ({
+      id: r.id,
+      status: r.status,
+      ipAddress: r.ip_address,
+      deviceSummary: r.device_summary,
+      approvedBy: r.approved_by,
+      expiresAt: r.expires_at,
+      createdAt: r.created_at,
+    })),
+    logs: logRows.map((l): SecurityLogEntry => ({
+      id: l.id,
+      eventType: l.event_type,
+      status: l.status,
+      ipAddress: l.ip_address,
+      userAgent: l.user_agent,
+      deviceSummary: l.device_summary,
+      details: l.details,
+      actor: l.actor,
+      createdAt: l.created_at,
+    })),
+  };
 }
 
 export async function findClientPublicByQuery(rawQuery: string): Promise<ClientCardData | null> {

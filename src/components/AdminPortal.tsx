@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   Cake,
   Check,
   ClipboardList,
@@ -8,12 +9,15 @@ import {
   Gift,
   Heart,
   Lock,
+  Mail,
   MessageCircle,
   Minus,
   Plus,
   QrCode,
   Search,
+  Send,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   UserPlus,
   Users,
@@ -23,9 +27,12 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
   AdminAuthStatus,
   AdminDashboardStats,
+  AdminSecurityOverview,
   AuditEntry,
   BirthdayClientRecord,
   ClientAdminRecord,
+  PendingLoginRequest,
+  SecurityLogEntry,
   SpaConfigPublic,
 } from '../types';
 import {
@@ -46,35 +53,18 @@ interface AdminPortalProps {
   onExitAdmin: () => void;
 }
 
-const ADMIN_TOKEN_STORAGE_KEY = 'marobel_admin_token';
-
-function readStoredAdminToken(): string | null {
-  try {
-    const val = window.localStorage.getItem(ADMIN_TOKEN_STORAGE_KEY);
-    return val && val.includes('.') ? val : null;
-  } catch {
-    return null;
-  }
-}
-
-function saveStoredAdminToken(token: string): void {
-  try {
-    window.localStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, token);
-  } catch {
-    // Ignore storage errors
-  }
-}
-
-function clearStoredAdminToken(): void {
-  try {
-    window.localStorage.removeItem(ADMIN_TOKEN_STORAGE_KEY);
-  } catch {
-    // Ignore storage errors
-  }
+interface PendingApprovalState {
+  requestId: string;
+  pollSecret: string;
+  expiresAt: string;
+  ipAddress: string;
+  deviceSummary: string;
+  recipientsMasked: string[];
 }
 
 type AdminTab = 'clientes' | 'cumpleanos' | 'auditoria' | 'ajustes';
 type ClientListFilter = 'todas' | 'premio_listo' | 'te_extranamos';
+type AuditFilter = 'all' | 'movimientos' | 'canjes' | 'seguridad';
 
 const MONTHS_ES = [
   { value: 1, label: 'Enero' },
@@ -118,6 +108,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [confirmPinInput, setConfirmPinInput] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [authSubmitting, setAuthSubmitting] = useState(false);
+  const [pendingApproval, setPendingApproval] = useState<PendingApprovalState | null>(null);
+  const [smtpSetupNotice, setSmtpSetupNotice] = useState(false);
 
   // Admin workspace state
   const [activeTab, setActiveTab] = useState<AdminTab>('clientes');
@@ -152,14 +144,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [formSaving, setFormSaving] = useState(false);
 
-  // Birthdays & Audit
+  // Birthdays, Audit & Security
   const [birthdays, setBirthdays] = useState<BirthdayClientRecord[]>([]);
   const [birthdaysLoading, setBirthdaysLoading] = useState(false);
   const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
-  const [auditFilter, setAuditFilter] = useState<'all' | 'movimientos' | 'canjes'>('all');
+  const [auditFilter, setAuditFilter] = useState<AuditFilter>('all');
   const [auditLoading, setAuditLoading] = useState(false);
+  const [securityLogs, setSecurityLogs] = useState<SecurityLogEntry[]>([]);
+  const [pendingRequests, setPendingRequests] = useState<PendingLoginRequest[]>([]);
+  const [securityLoading, setSecurityLoading] = useState(false);
+  const [decidingRequestId, setDecidingRequestId] = useState<string | null>(null);
 
-  // Spa Settings
+  // Spa & Security Settings
   const [cfgReward5, setCfgReward5] = useState(config.reward5Hearts);
   const [cfgRewardBirthday, setCfgRewardBirthday] = useState(config.rewardBirthday);
   const [cfgWhatsappNumber, setCfgWhatsappNumber] = useState(config.whatsappNumber || '');
@@ -167,6 +163,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [cfgTplWelcome, setCfgTplWelcome] = useState(config.whatsappTemplateWelcome || '');
   const [cfgTplBirthday, setCfgTplBirthday] = useState(config.whatsappTemplateBirthday || '');
   const [cfgTplReminder, setCfgTplReminder] = useState(config.whatsappTemplateReminder || '');
+  const [cfgAlertEmailPrimary, setCfgAlertEmailPrimary] = useState('adridel2300@gmail.com');
+  const [cfgAlertEmailSecondary, setCfgAlertEmailSecondary] = useState('');
+  const [cfgRequireApproval, setCfgRequireApproval] = useState(true);
+  const [cfgSmtpConfigured, setCfgSmtpConfigured] = useState(false);
+  const [cfgTestingEmail, setCfgTestingEmail] = useState(false);
   const [cfgNewPin, setCfgNewPin] = useState('');
   const [cfgSaving, setCfgSaving] = useState(false);
   const [cfgNotice, setCfgNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -184,10 +185,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   useEffect(() => {
     let active = true;
     setAuthLoading(true);
-    const storedToken = readStoredAdminToken();
-    const sessionHeaders: Record<string, string> = {};
-    if (storedToken) {
-      sessionHeaders.Authorization = `Bearer ${storedToken}`;
+    try {
+      window.localStorage.removeItem('marobel_admin_token');
+    } catch {
+      // Ignore cleanup errors
     }
 
     Promise.all([
@@ -195,10 +196,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         ok: r.ok,
         data: (await r.json()) as AdminAuthStatus & { error?: string },
       })),
-      fetch('/api/admin/session', {
-        credentials: 'include',
-        headers: sessionHeaders,
-      })
+      fetch('/api/admin/session', { credentials: 'include' })
         .then(
           async (r): Promise<{ authenticated?: boolean; token?: string }> =>
             r.ok
@@ -214,11 +212,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           return;
         }
         setAuthStatus(statusRes.data);
+        setCfgSmtpConfigured(Boolean(statusRes.data.smtpConfigured));
         if (sessionRes.authenticated && sessionRes.token) {
-          saveStoredAdminToken(sessionRes.token);
           setAdminToken(sessionRes.token);
-        } else {
-          clearStoredAdminToken();
         }
       })
       .catch(() => {
@@ -231,6 +227,52 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       active = false;
     };
   }, []);
+
+  // Poll pending 1-of-2 owner email approval when waiting after correct PIN
+  useEffect(() => {
+    if (!pendingApproval || adminToken) return;
+    let active = true;
+
+    const pollOnce = async () => {
+      try {
+        const res = await fetch(`/api/admin/login-status/${encodeURIComponent(pendingApproval.requestId)}`, {
+          credentials: 'include',
+          headers: {
+            'x-request-secret': pendingApproval.pollSecret,
+          },
+        });
+        const data = (await res.json()) as {
+          status?: 'pending' | 'approved' | 'rejected' | 'expired';
+          token?: string;
+          error?: string;
+        };
+        if (!active) return;
+
+        if (res.ok && data.status === 'approved' && data.token) {
+          setAdminToken(data.token);
+          setPendingApproval(null);
+          setPinInput('');
+          setAuthError(null);
+          return;
+        }
+        if (data.status === 'rejected' || data.status === 'expired' || res.status === 403 || res.status === 410) {
+          setPendingApproval(null);
+          setAuthError(data.error || 'La autorización fue rechazada o expiró.');
+        }
+      } catch {
+        // Keep polling on transient network blip
+      }
+    };
+
+    const timer = setInterval(() => {
+      void pollOnce();
+    }, 2500);
+
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [pendingApproval, adminToken]);
 
   useEffect(() => {
     if (heartLockSeconds <= 0) return;
@@ -251,7 +293,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       }
       const res = await fetch(url, { ...options, credentials: 'include', headers });
       if (res.status === 401) {
-        clearStoredAdminToken();
         setAdminToken(null);
         setAuthError('Tu sesión expiró. Ingresa tu PIN nuevamente.');
       }
@@ -293,9 +334,33 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     }
   }, [adminFetch, adminToken]);
 
+  const loadSecurity = useCallback(async () => {
+    if (!adminToken) return;
+    setSecurityLoading(true);
+    try {
+      const res = await adminFetch('/api/admin/security');
+      if (!res.ok) return;
+      const data = (await res.json()) as AdminSecurityOverview;
+      if (data.config) {
+        setCfgAlertEmailPrimary(data.config.alertEmailPrimary || '');
+        setCfgAlertEmailSecondary(data.config.alertEmailSecondary || '');
+        setCfgRequireApproval(Boolean(data.config.requireLoginApproval));
+        setCfgSmtpConfigured(Boolean(data.config.smtpConfigured));
+      }
+      if (Array.isArray(data.pendingRequests)) setPendingRequests(data.pendingRequests);
+      if (Array.isArray(data.logs)) setSecurityLogs(data.logs);
+    } finally {
+      setSecurityLoading(false);
+    }
+  }, [adminFetch, adminToken]);
+
   const loadAudit = useCallback(
-    async (filter: 'all' | 'movimientos' | 'canjes') => {
+    async (filter: AuditFilter) => {
       if (!adminToken) return;
+      if (filter === 'seguridad') {
+        await loadSecurity();
+        return;
+      }
       setAuditLoading(true);
       try {
         const res = await adminFetch(`/api/admin/audit?filter=${filter}`);
@@ -306,8 +371,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         setAuditLoading(false);
       }
     },
-    [adminFetch, adminToken]
+    [adminFetch, adminToken, loadSecurity]
   );
+
+  useEffect(() => {
+    if (!adminToken) return;
+    void loadSecurity();
+  }, [adminToken, loadSecurity]);
 
   useEffect(() => {
     if (!adminToken) return;
@@ -323,7 +393,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     if (activeTab === 'auditoria') {
       void loadAudit(auditFilter);
     }
-  }, [activeTab, adminToken, auditFilter, loadAudit, loadBirthdays, loadClients, searchQuery]);
+    if (activeTab === 'ajustes') {
+      void loadSecurity();
+    }
+  }, [activeTab, adminToken, auditFilter, loadAudit, loadBirthdays, loadClients, loadSecurity, searchQuery]);
 
   // Real-time SSE updates (with serverless polling fallback)
   useEffect(() => {
@@ -382,7 +455,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         setAuthError(data.error || 'No se pudo guardar el PIN inicial.');
         return;
       }
-      saveStoredAdminToken(data.token);
       setAdminToken(data.token);
       setPinInput('');
       setConfirmPinInput('');
@@ -405,12 +477,37 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pin: pinInput.trim() }),
       });
-      const data = (await res.json()) as { token?: string; error?: string };
+      const data = (await res.json()) as {
+        status?: 'authenticated' | 'pending_approval';
+        token?: string;
+        smtpWarning?: boolean;
+        requestId?: string;
+        pollSecret?: string;
+        expiresAt?: string;
+        ipAddress?: string;
+        deviceSummary?: string;
+        recipientsMasked?: string[];
+        error?: string;
+      };
+
+      if (res.status === 202 && data.status === 'pending_approval' && data.requestId && data.pollSecret) {
+        setPendingApproval({
+          requestId: data.requestId,
+          pollSecret: data.pollSecret,
+          expiresAt: data.expiresAt || '',
+          ipAddress: data.ipAddress || '',
+          deviceSummary: data.deviceSummary || '',
+          recipientsMasked: data.recipientsMasked || [],
+        });
+        setPinInput('');
+        return;
+      }
+
       if (!res.ok || !data.token) {
         setAuthError(data.error || 'PIN incorrecto.');
         return;
       }
-      saveStoredAdminToken(data.token);
+      setSmtpSetupNotice(Boolean(data.smtpWarning));
       setAdminToken(data.token);
       setPinInput('');
     } catch {
@@ -421,9 +518,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   };
 
   const lockAdminPanel = useCallback(async () => {
-    clearStoredAdminToken();
     setAdminToken(null);
     setSelectedClient(null);
+    setPendingApproval(null);
     try {
       await fetch('/api/admin/logout', { method: 'POST', credentials: 'include' });
     } catch {
@@ -641,22 +738,77 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           whatsappTemplateWelcome: cfgTplWelcome,
           whatsappTemplateBirthday: cfgTplBirthday,
           whatsappTemplateReminder: cfgTplReminder,
+          alertEmailPrimary: cfgAlertEmailPrimary.trim(),
+          alertEmailSecondary: cfgAlertEmailSecondary.trim(),
+          requireLoginApproval: cfgRequireApproval,
           services,
           newPin: cfgNewPin.trim() || undefined,
         }),
       });
-      const data = (await res.json()) as { config?: SpaConfigPublic; error?: string };
+      const data = (await res.json()) as {
+        config?: SpaConfigPublic;
+        securityConfig?: {
+          alertEmailPrimary: string;
+          alertEmailSecondary: string;
+          requireLoginApproval: boolean;
+          smtpConfigured: boolean;
+        };
+        error?: string;
+      };
       if (!res.ok || !data.config) {
         setCfgNotice({ type: 'err', text: data.error || 'No se pudo guardar la configuración.' });
         return;
       }
       onConfigUpdated(data.config);
+      if (data.securityConfig) {
+        setCfgAlertEmailPrimary(data.securityConfig.alertEmailPrimary);
+        setCfgAlertEmailSecondary(data.securityConfig.alertEmailSecondary);
+        setCfgRequireApproval(data.securityConfig.requireLoginApproval);
+        setCfgSmtpConfigured(data.securityConfig.smtpConfigured);
+      }
       setCfgNewPin('');
       setCfgNotice({ type: 'ok', text: 'Configuración guardada y sincronizada en tiempo real.' });
     } catch {
       setCfgNotice({ type: 'err', text: 'Error de conexión al guardar configuración.' });
     } finally {
       setCfgSaving(false);
+    }
+  };
+
+  const handleTestSecurityEmail = async () => {
+    setCfgTestingEmail(true);
+    setCfgNotice(null);
+    try {
+      const res = await adminFetch('/api/admin/security/test-email', { method: 'POST' });
+      const data = (await res.json()) as { ok?: boolean; sentTo?: string[]; error?: string };
+      if (!res.ok || !data.ok) {
+        setCfgNotice({ type: 'err', text: data.error || 'No se pudo enviar el correo de prueba.' });
+        return;
+      }
+      setCfgNotice({
+        type: 'ok',
+        text: `Correo de prueba enviado a: ${(data.sentTo || []).join(', ')}. Revisa tu bandeja (o spam).`,
+      });
+      void loadSecurity();
+    } catch {
+      setCfgNotice({ type: 'err', text: 'Error de conexión al enviar correo de prueba.' });
+    } finally {
+      setCfgTestingEmail(false);
+    }
+  };
+
+  const handleDecideRequestInApp = async (requestId: string, action: 'approve' | 'reject') => {
+    setDecidingRequestId(requestId);
+    try {
+      const res = await adminFetch(`/api/admin/security/requests/${encodeURIComponent(requestId)}/decide`, {
+        method: 'POST',
+        body: JSON.stringify({ action }),
+      });
+      if (res.ok) {
+        void loadSecurity();
+      }
+    } finally {
+      setDecidingRequestId(null);
     }
   };
 
@@ -680,6 +832,49 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
           {authLoading ? (
             <p className="mt-6 text-sm text-[#5D3A1A]/75">Verificando acceso...</p>
+          ) : pendingApproval ? (
+            <div className="mt-5 space-y-4">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#9E6B3B]">
+                <Mail className="h-4 w-4" aria-hidden="true" />
+                <span>Autorización en curso</span>
+              </div>
+              <h1 className="font-display text-3xl font-semibold text-[#5D3A1A]">
+                Esperando permiso
+              </h1>
+              <p className="text-sm leading-relaxed text-[#5D3A1A]/85">
+                Tu PIN es correcto. Por seguridad, enviamos un enlace de confirmación a{' '}
+                <strong>{pendingApproval.recipientsMasked.join(' y ')}</strong>. Cuando tú o tu tía presionen{' '}
+                <strong>Permitir acceso</strong>, entrarás automáticamente.
+              </p>
+
+              <div className="rounded-2xl border border-[#9E6B3B]/30 bg-[#F6F0E6] p-4 text-xs text-[#5D3A1A] space-y-1.5 tabular-nums">
+                <p>
+                  <strong>Solicitud:</strong> {pendingApproval.requestId}
+                </p>
+                <p>
+                  <strong>IP detectada:</strong> {pendingApproval.ipAddress}
+                </p>
+                <p>
+                  <strong>Dispositivo:</strong> {pendingApproval.deviceSummary}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2.5 rounded-xl bg-[#E3B8A8]/30 px-4 py-3 text-xs font-medium text-[#5D3A1A]">
+                <Clock className="h-4 w-4 animate-pulse text-[#9E6B3B] shrink-0" aria-hidden="true" />
+                <span>Comprobando aprobación automáticamente...</span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingApproval(null);
+                  setAuthError(null);
+                }}
+                className="min-h-[44px] w-full rounded-2xl border border-[#5D3A1A]/25 text-xs font-semibold text-[#5D3A1A] hover:bg-[#E5D7C5]"
+              >
+                Cancelar solicitud
+              </button>
+            </div>
           ) : authStatus && !authStatus.pinConfigured ? (
             <>
               <h1 className="mt-5 font-display text-3xl font-semibold text-[#5D3A1A]">
@@ -839,6 +1034,72 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           <span>Bloquear PIN</span>
         </button>
       </div>
+
+      {pendingRequests.length > 0 && (
+        <div className="mb-4 rounded-2xl border border-[#9E6B3B]/45 bg-[#E3B8A8]/35 p-4 space-y-3">
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#5D3A1A]">
+            <ShieldAlert className="h-4 w-4 text-[#9E6B3B]" aria-hidden="true" />
+            <span>Solicitud de acceso pendiente de aprobación</span>
+          </div>
+          {pendingRequests.map((reqItem) => (
+            <div
+              key={reqItem.id}
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-white/85 px-4 py-3 text-xs text-[#5D3A1A]"
+            >
+              <div className="space-y-0.5 min-w-0">
+                <p className="font-semibold">
+                  {reqItem.id} · IP: {reqItem.ipAddress}
+                </p>
+                <p className="text-[#5D3A1A]/75 truncate">
+                  {reqItem.deviceSummary} · {formatDateTime(reqItem.createdAt)}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={decidingRequestId === reqItem.id}
+                  onClick={() => void handleDecideRequestInApp(reqItem.id, 'approve')}
+                  className="min-h-[38px] rounded-xl bg-[#5D3A1A] px-3.5 text-xs font-semibold text-[#F6F0E6] hover:bg-[#1E1E1E] disabled:opacity-50"
+                >
+                  Permitir acceso
+                </button>
+                <button
+                  type="button"
+                  disabled={decidingRequestId === reqItem.id}
+                  onClick={() => void handleDecideRequestInApp(reqItem.id, 'reject')}
+                  className="min-h-[38px] rounded-xl border border-red-800/25 bg-red-50 px-3.5 text-xs font-semibold text-red-900 hover:bg-red-100 disabled:opacity-50"
+                >
+                  Rechazar
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {smtpSetupNotice && !cfgSmtpConfigured && (
+        <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-[#9E6B3B]/35 bg-[#F6F0E6] px-4 py-3 text-xs text-[#5D3A1A]">
+          <span>
+            <strong>Falta activar el correo del servidor:</strong> configura tus correos en{' '}
+            <button
+              type="button"
+              onClick={() => setActiveTab('ajustes')}
+              className="font-bold underline underline-offset-2"
+            >
+              Configuración del Spa
+            </button>{' '}
+            y agrega las variables SMTP en Netlify para recibir alertas de intentos fallidos y aprobar accesos por correo.
+          </span>
+          <button
+            type="button"
+            onClick={() => setSmtpSetupNotice(false)}
+            className="rounded-lg p-1 hover:bg-[#E5D7C5]"
+            aria-label="Cerrar aviso"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {scanBannerError && (
         <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-red-800/20 bg-red-50 px-4 py-3 text-xs font-semibold text-red-900">
@@ -1171,25 +1432,26 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         </div>
       )}
 
-      {/* TAB 3: PANEL DE AUDITORÍA */}
+      {/* TAB 3: PANEL DE AUDITORÍA Y SEGURIDAD */}
       {activeTab === 'auditoria' && (
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <h2 className="font-display text-3xl font-semibold text-[#5D3A1A]">
-                Panel de Auditoría
+                Auditoría y Seguridad
               </h2>
               <p className="text-sm text-[#5D3A1A]/80">
-                Registro histórico con fecha y hora de corazones, premios y regalos entregados.
+                Historial de corazones, canjes, accesos permitidos e intentos fallidos con dirección IP.
               </p>
             </div>
 
-            <div className="flex items-center gap-1 rounded-xl bg-[#E5D7C5]/75 p-1">
+            <div className="flex flex-wrap items-center gap-1 rounded-xl bg-[#E5D7C5]/75 p-1">
               {(
                 [
                   { id: 'all', label: 'Todo' },
                   { id: 'movimientos', label: 'Corazones' },
                   { id: 'canjes', label: 'Canjes' },
+                  { id: 'seguridad', label: 'Seguridad e IPs' },
                 ] as const
               ).map((f) => (
                 <button
@@ -1208,69 +1470,122 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             </div>
           </div>
 
-          <div className="rounded-3xl border border-[#5D3A1A]/12 bg-white/80 overflow-hidden">
-            {auditLoading ? (
-              <p className="p-8 text-center text-sm text-[#5D3A1A]/75">Cargando auditoría...</p>
-            ) : auditEntries.length === 0 ? (
-              <p className="p-10 text-center text-sm text-[#5D3A1A]/75">
-                Aún no hay movimientos o canjes registrados en la auditoría.
-              </p>
-            ) : (
-              <ul className="divide-y divide-[#5D3A1A]/10">
-                {auditEntries.map((entry) => (
-                  <li key={entry.id} className="flex items-start justify-between gap-4 p-4 sm:px-6">
-                    <div className="flex items-start gap-3 min-w-0">
-                      <div
-                        className={`mt-0.5 flex h-9 w-9 items-center justify-center rounded-xl shrink-0 ${
-                          entry.recordKind === 'canje'
-                            ? entry.tipo === 'regalo_cumpleanos'
-                              ? 'bg-[#E3B8A8]/55 text-[#5D3A1A]'
-                              : 'bg-[#9E6B3B] text-[#F6F0E6]'
-                            : entry.delta > 0
-                              ? 'bg-[#E3B8A8]/35 text-[#9E6B3B]'
-                              : 'bg-[#E5D7C5] text-[#5D3A1A]'
-                        }`}
-                      >
-                        {entry.recordKind === 'canje' ? (
-                          entry.tipo === 'regalo_cumpleanos' ? (
-                            <Cake className="h-4 w-4" aria-hidden="true" />
+          {auditFilter === 'seguridad' ? (
+            <div className="rounded-3xl border border-[#5D3A1A]/12 bg-white/80 overflow-hidden">
+              {securityLoading ? (
+                <p className="p-8 text-center text-sm text-[#5D3A1A]/75">Cargando registro de seguridad...</p>
+              ) : securityLogs.length === 0 ? (
+                <p className="p-10 text-center text-sm text-[#5D3A1A]/75">
+                  Aún no hay eventos de acceso o seguridad registrados.
+                </p>
+              ) : (
+                <ul className="divide-y divide-[#5D3A1A]/10">
+                  {securityLogs.map((log) => (
+                    <li key={log.id} className="flex items-start justify-between gap-4 p-4 sm:px-6">
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div
+                          className={`mt-0.5 flex h-9 w-9 items-center justify-center rounded-xl shrink-0 ${
+                            log.status === 'blocked'
+                              ? 'bg-red-100 text-red-900'
+                              : log.status === 'warning'
+                                ? 'bg-amber-100 text-amber-900'
+                                : log.status === 'pending'
+                                  ? 'bg-[#E3B8A8]/55 text-[#5D3A1A]'
+                                  : 'bg-[#E5D7C5] text-[#5D3A1A]'
+                          }`}
+                        >
+                          {log.status === 'blocked' ? (
+                            <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+                          ) : log.status === 'warning' ? (
+                            <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+                          ) : log.status === 'pending' ? (
+                            <Clock className="h-4 w-4" aria-hidden="true" />
                           ) : (
-                            <Gift className="h-4 w-4" aria-hidden="true" />
-                          )
-                        ) : (
-                          <Heart className="h-4 w-4 fill-current" aria-hidden="true" />
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-[#5D3A1A] truncate">
-                          {entry.clienteNombre}
-                        </p>
-                        {entry.recordKind === 'movimiento' ? (
-                          <p className="text-xs text-[#1E1E1E]/85 mt-0.5">
-                            {entry.delta > 0 ? '+1 corazón' : '-1 corazón'}
-                            {entry.servicio ? ` · ${entry.servicio}` : ''}
-                            {entry.nota ? ` · ${entry.nota}` : ''}
-                            {` · Quedó en ${entry.corazonesDespues}/10`}
+                            <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                          )}
+                        </div>
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="text-sm font-semibold text-[#5D3A1A]">{log.details}</p>
+                          <p className="text-xs text-[#1E1E1E]/80 tabular-nums">
+                            <strong>IP:</strong> {log.ipAddress}
+                            {log.deviceSummary ? ` · ${log.deviceSummary}` : ''}
+                            {log.actor ? ` · Por: ${log.actor}` : ''}
                           </p>
-                        ) : (
-                          <p className="text-xs text-[#1E1E1E]/85 mt-0.5">
-                            {entry.tipo === 'regalo_cumpleanos'
-                              ? `Regalo de cumpleaños ${entry.anio}`
-                              : `Premio 10 corazones (Tarjeta #${entry.tarjetasCompletadasDespues})`}
-                            {` · ${entry.descripcionPremio}`}
-                          </p>
-                        )}
+                        </div>
                       </div>
-                    </div>
+                      <span className="text-xs text-[#5D3A1A]/70 tabular-nums shrink-0">
+                        {formatDateTime(log.createdAt)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ) : (
+            <div className="rounded-3xl border border-[#5D3A1A]/12 bg-white/80 overflow-hidden">
+              {auditLoading ? (
+                <p className="p-8 text-center text-sm text-[#5D3A1A]/75">Cargando auditoría...</p>
+              ) : auditEntries.length === 0 ? (
+                <p className="p-10 text-center text-sm text-[#5D3A1A]/75">
+                  Aún no hay movimientos o canjes registrados en la auditoría.
+                </p>
+              ) : (
+                <ul className="divide-y divide-[#5D3A1A]/10">
+                  {auditEntries.map((entry) => (
+                    <li key={entry.id} className="flex items-start justify-between gap-4 p-4 sm:px-6">
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div
+                          className={`mt-0.5 flex h-9 w-9 items-center justify-center rounded-xl shrink-0 ${
+                            entry.recordKind === 'canje'
+                              ? entry.tipo === 'regalo_cumpleanos'
+                                ? 'bg-[#E3B8A8]/55 text-[#5D3A1A]'
+                                : 'bg-[#9E6B3B] text-[#F6F0E6]'
+                              : entry.delta > 0
+                                ? 'bg-[#E3B8A8]/35 text-[#9E6B3B]'
+                                : 'bg-[#E5D7C5] text-[#5D3A1A]'
+                          }`}
+                        >
+                          {entry.recordKind === 'canje' ? (
+                            entry.tipo === 'regalo_cumpleanos' ? (
+                              <Cake className="h-4 w-4" aria-hidden="true" />
+                            ) : (
+                              <Gift className="h-4 w-4" aria-hidden="true" />
+                            )
+                          ) : (
+                            <Heart className="h-4 w-4 fill-current" aria-hidden="true" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-[#5D3A1A] truncate">
+                            {entry.clienteNombre}
+                          </p>
+                          {entry.recordKind === 'movimiento' ? (
+                            <p className="text-xs text-[#1E1E1E]/85 mt-0.5">
+                              {entry.delta > 0 ? '+1 corazón' : '-1 corazón'}
+                              {entry.servicio ? ` · ${entry.servicio}` : ''}
+                              {entry.nota ? ` · ${entry.nota}` : ''}
+                              {` · Quedó en ${entry.corazonesDespues}/10`}
+                            </p>
+                          ) : (
+                            <p className="text-xs text-[#1E1E1E]/85 mt-0.5">
+                              {entry.tipo === 'regalo_cumpleanos'
+                                ? `Regalo de cumpleaños ${entry.anio}`
+                                : `Premio 10 corazones (Tarjeta #${entry.tarjetasCompletadasDespues})`}
+                              {` · ${entry.descripcionPremio}`}
+                            </p>
+                          )}
+                        </div>
+                      </div>
 
-                    <span className="text-xs text-[#5D3A1A]/70 tabular-nums shrink-0">
-                      {formatDateTime(entry.createdAt)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+                      <span className="text-xs text-[#5D3A1A]/70 tabular-nums shrink-0">
+                        {formatDateTime(entry.createdAt)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -1282,7 +1597,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               Configuración del Spa
             </h2>
             <p className="mt-1 text-sm text-[#5D3A1A]/80">
-              Edita los premios visibles en las tarjetas digitales, tu número de WhatsApp y la seguridad del panel.
+              Edita los premios visibles en las tarjetas digitales, tus correos de seguridad y los permisos de ingreso.
             </p>
 
             <form onSubmit={handleSaveConfig} className="mt-6 space-y-4">
@@ -1346,6 +1661,77 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   onChange={(e) => setCfgServicesText(e.target.value)}
                   className="min-h-[46px] w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 px-3.5 text-sm text-[#1E1E1E] focus:border-[#5D3A1A] focus:outline-none"
                 />
+              </div>
+
+              {/* Seguridad, Correos de Alerta y Permiso de 2 Propietarias */}
+              <div className="space-y-4 pt-3 border-t border-[#5D3A1A]/12">
+                <div>
+                  <p className="text-xs font-bold text-[#5D3A1A] uppercase tracking-wide flex items-center gap-1.5">
+                    <ShieldCheck className="h-4 w-4 text-[#9E6B3B]" aria-hidden="true" />
+                    <span>Seguridad, Correos de Alerta y Aprobación de Acceso</span>
+                  </p>
+                  <p className="mt-1 text-xs text-[#5D3A1A]/75">
+                    Si alguien falla el PIN varias veces o intenta entrar con el PIN correcto, enviaremos la dirección IP y el aviso a estos dos correos.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="cfg-email-1" className="block text-xs font-semibold text-[#5D3A1A] mb-1">
+                      Correo principal (tuyo)
+                    </label>
+                    <input
+                      id="cfg-email-1"
+                      type="email"
+                      value={cfgAlertEmailPrimary}
+                      onChange={(e) => setCfgAlertEmailPrimary(e.target.value)}
+                      placeholder="tucorreo@gmail.com"
+                      className="min-h-[46px] w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 px-3.5 text-sm text-[#1E1E1E] focus:border-[#5D3A1A] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="cfg-email-2" className="block text-xs font-semibold text-[#5D3A1A] mb-1">
+                      Segundo correo (correo de tu tía)
+                    </label>
+                    <input
+                      id="cfg-email-2"
+                      type="email"
+                      value={cfgAlertEmailSecondary}
+                      onChange={(e) => setCfgAlertEmailSecondary(e.target.value)}
+                      placeholder="correo.tia@gmail.com"
+                      className="min-h-[46px] w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 px-3.5 text-sm text-[#1E1E1E] focus:border-[#5D3A1A] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-start gap-3 rounded-2xl border border-[#9E6B3B]/25 bg-[#F6F0E6]/70 p-3.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={cfgRequireApproval}
+                    onChange={(e) => setCfgRequireApproval(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-[#5D3A1A]"
+                  />
+                  <span className="text-xs text-[#5D3A1A] leading-relaxed">
+                    <strong>Exigir autorización por correo al ingresar:</strong> incluso con el PIN correcto, el panel no abrirá hasta que tú o tu tía (una de las dos) presionen <em>Permitir acceso</em>.
+                  </span>
+                </label>
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-[#5D3A1A]/12 bg-[#F6F0E6]/50 px-4 py-3 text-xs text-[#5D3A1A]">
+                  <span className="leading-relaxed">
+                    {cfgSmtpConfigured
+                      ? 'Envío de correos listo (variables SMTP configuradas en el servidor).'
+                      : 'Para enviar correos reales, agrega SMTP_HOST, SMTP_PORT, SMTP_USER y SMTP_PASS en Netlify.'}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={cfgTestingEmail || !cfgSmtpConfigured}
+                    onClick={() => void handleTestSecurityEmail()}
+                    className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[#9E6B3B]/40 bg-white px-3.5 text-xs font-semibold text-[#5D3A1A] hover:bg-[#E5D7C5] disabled:opacity-50 whitespace-nowrap shrink-0"
+                  >
+                    <Send className="h-3.5 w-3.5 text-[#9E6B3B]" aria-hidden="true" />
+                    <span>{cfgTestingEmail ? 'Enviando...' : 'Probar correo'}</span>
+                  </button>
+                </div>
               </div>
 
               <div className="space-y-4 pt-2 border-t border-[#5D3A1A]/12">

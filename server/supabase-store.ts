@@ -3,15 +3,23 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type {
   AdminAuthStatus,
   AdminDashboardStats,
+  AdminSecurityConfig,
+  AdminSecurityOverview,
   AuditEntry,
   BirthdayClientRecord,
   ClientAdminRecord,
   ClientCardData,
   ClientHistoryEntry,
+  PendingLoginRequest,
+  SecurityEventType,
+  SecurityLogEntry,
   SpaConfigPublic,
 } from '../src/types.ts';
+import type { LoginRequestRecord } from './db.ts';
+import { isSmtpConfigured } from './mailer.ts';
 import {
   buildHistoryEntries,
+  DEFAULT_ALERT_EMAIL_PRIMARY,
   DEFAULT_SERVICES,
   DEFAULT_WHATSAPP_TEMPLATE_BIRTHDAY,
   DEFAULT_WHATSAPP_TEMPLATE_REMINDER,
@@ -19,6 +27,7 @@ import {
   formatFechaNacimiento,
   generateShortCardId,
   hashPin,
+  isValidEmail,
   mapRawClientToCardData,
   normalizeCedula,
   normalizePhone,
@@ -36,6 +45,9 @@ interface SupabaseConfigRow {
   whatsapp_number: string | null;
   services_json: unknown;
   admin_email: string;
+  alert_email_primary?: string | null;
+  alert_email_secondary?: string | null;
+  require_login_approval?: boolean | null;
   admin_pin_hash: string | null;
   whatsapp_template_welcome: string | null;
   whatsapp_template_birthday: string | null;
@@ -222,7 +234,10 @@ async function ensureConfigRow(supabase: SupabaseClient): Promise<SupabaseConfig
     reward_birthday: 'Ritual facial hidratante express de cortesía en tu mes especial',
     whatsapp_number: '',
     services_json: DEFAULT_SERVICES,
-    admin_email: 'adridel2300@gmail.com',
+    admin_email: DEFAULT_ALERT_EMAIL_PRIMARY,
+    alert_email_primary: DEFAULT_ALERT_EMAIL_PRIMARY,
+    alert_email_secondary: '',
+    require_login_approval: true,
     admin_pin_hash: null,
     whatsapp_template_welcome: DEFAULT_WHATSAPP_TEMPLATE_WELCOME,
     whatsapp_template_birthday: DEFAULT_WHATSAPP_TEMPLATE_BIRTHDAY,
@@ -340,6 +355,7 @@ async function hydrateClientAdmin(supabase: SupabaseClient, row: RawClientRow): 
   const card = await hydrateClientPublic(supabase, row);
   return {
     ...card,
+    cedula: row.cedula,
     celular: row.celular,
     birthYear: row.birth_year,
   };
@@ -364,10 +380,27 @@ export async function getAdminAuthMeta(): Promise<AdminAuthStatus> {
   const supabase = getSupabase();
   const row = await ensureConfigRow(supabase);
   const envPin = (process.env.ADMIN_PIN || '').trim();
+  const emails = [row.alert_email_primary || row.admin_email || '', row.alert_email_secondary || ''].filter(
+    isValidEmail
+  );
   return {
     pinConfigured: envPin.length > 0 || Boolean(row.admin_pin_hash),
     envPinActive: envPin.length > 0,
     adminEmail: row.admin_email,
+    requireLoginApproval: row.require_login_approval !== false,
+    smtpConfigured: isSmtpConfigured(),
+    alertEmailsConfigured: emails.length,
+  };
+}
+
+export async function getAdminSecurityConfig(): Promise<AdminSecurityConfig> {
+  const supabase = getSupabase();
+  const row = await ensureConfigRow(supabase);
+  return {
+    alertEmailPrimary: (row.alert_email_primary ?? row.admin_email ?? DEFAULT_ALERT_EMAIL_PRIMARY).trim(),
+    alertEmailSecondary: (row.alert_email_secondary ?? '').trim(),
+    requireLoginApproval: row.require_login_approval !== false,
+    smtpConfigured: isSmtpConfigured(),
   };
 }
 
@@ -418,6 +451,9 @@ export async function updateSpaConfig(input: {
   whatsappTemplateWelcome?: string;
   whatsappTemplateBirthday?: string;
   whatsappTemplateReminder?: string;
+  alertEmailPrimary?: string;
+  alertEmailSecondary?: string;
+  requireLoginApproval?: boolean;
   services: string[];
   newPin?: string;
 }): Promise<{ ok: true; config: SpaConfigPublic } | { ok: false; error: string }> {
@@ -446,7 +482,25 @@ export async function updateSpaConfig(input: {
   }
 
   const supabase = getSupabase();
-  await ensureConfigRow(supabase);
+  const currentRow = await ensureConfigRow(supabase);
+  const currentPrimary = (currentRow.alert_email_primary ?? currentRow.admin_email ?? DEFAULT_ALERT_EMAIL_PRIMARY).trim();
+  const currentSecondary = (currentRow.alert_email_secondary ?? '').trim();
+  const alertEmailPrimary =
+    input.alertEmailPrimary !== undefined ? input.alertEmailPrimary.trim().toLowerCase() : currentPrimary;
+  const alertEmailSecondary =
+    input.alertEmailSecondary !== undefined ? input.alertEmailSecondary.trim().toLowerCase() : currentSecondary;
+  const requireLoginApproval =
+    input.requireLoginApproval !== undefined ? Boolean(input.requireLoginApproval) : currentRow.require_login_approval !== false;
+
+  if (alertEmailPrimary && !isValidEmail(alertEmailPrimary)) {
+    return { ok: false, error: 'El correo principal de alertas no es válido.' };
+  }
+  if (alertEmailSecondary && !isValidEmail(alertEmailSecondary)) {
+    return { ok: false, error: 'El segundo correo de alertas (respaldo / tía) no es válido.' };
+  }
+  if (requireLoginApproval && !alertEmailPrimary && !alertEmailSecondary) {
+    return { ok: false, error: 'Ingresa al menos un correo de seguridad si deseas exigir aprobación al iniciar sesión.' };
+  }
 
   const patch: Record<string, unknown> = {
     reward_5_hearts: reward5,
@@ -455,6 +509,10 @@ export async function updateSpaConfig(input: {
     whatsapp_template_welcome: whatsappTemplateWelcome || DEFAULT_WHATSAPP_TEMPLATE_WELCOME,
     whatsapp_template_birthday: whatsappTemplateBirthday || DEFAULT_WHATSAPP_TEMPLATE_BIRTHDAY,
     whatsapp_template_reminder: whatsappTemplateReminder || DEFAULT_WHATSAPP_TEMPLATE_REMINDER,
+    admin_email: alertEmailPrimary || alertEmailSecondary || DEFAULT_ALERT_EMAIL_PRIMARY,
+    alert_email_primary: alertEmailPrimary,
+    alert_email_secondary: alertEmailSecondary,
+    require_login_approval: requireLoginApproval,
     services_json: services,
     updated_at: new Date().toISOString(),
   };
@@ -475,6 +533,319 @@ export async function updateSpaConfig(input: {
   if (error) throwClassifiedSupabaseError(error);
 
   return { ok: true, config: await getPublicConfig() };
+}
+
+export async function checkRateLimit(
+  key: string,
+  maxRequests: number,
+  windowMs: number
+): Promise<{ allowed: boolean; retryAfterSec: number }> {
+  const supabase = getSupabase();
+  const nowMs = Date.now();
+  const { data, error } = await supabase
+    .from('security_rate_limits')
+    .select('count, window_start')
+    .eq('key', key)
+    .maybeSingle();
+
+  if (error) throwClassifiedSupabaseError(error);
+
+  const row = data as { count: number; window_start: number } | null;
+  if (!row || nowMs - Number(row.window_start) >= windowMs) {
+    const { error: upErr } = await supabase.from('security_rate_limits').upsert(
+      {
+        key,
+        count: 1,
+        window_start: nowMs,
+        lock_until: 0,
+        updated_at: new Date(nowMs).toISOString(),
+      },
+      { onConflict: 'key' }
+    );
+    if (upErr) throwClassifiedSupabaseError(upErr);
+    return { allowed: true, retryAfterSec: 0 };
+  }
+
+  if (Number(row.count) >= maxRequests) {
+    const retryAfterSec = Math.max(1, Math.ceil((Number(row.window_start) + windowMs - nowMs) / 1000));
+    return { allowed: false, retryAfterSec };
+  }
+
+  const { error: updErr } = await supabase
+    .from('security_rate_limits')
+    .update({ count: Number(row.count) + 1, updated_at: new Date(nowMs).toISOString() })
+    .eq('key', key);
+  if (updErr) throwClassifiedSupabaseError(updErr);
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+export async function getFailedLoginState(ip: string): Promise<{ count: number; lockUntil: number }> {
+  const supabase = getSupabase();
+  const key = `admin_fail:${ip}`;
+  const nowMs = Date.now();
+  const { data, error } = await supabase
+    .from('security_rate_limits')
+    .select('count, window_start, lock_until')
+    .eq('key', key)
+    .maybeSingle();
+  if (error) throwClassifiedSupabaseError(error);
+  const row = data as { count: number; window_start: number; lock_until: number } | null;
+  if (!row) return { count: 0, lockUntil: 0 };
+  if (nowMs - Number(row.window_start) > 15 * 60_000 && Number(row.lock_until) <= nowMs) {
+    return { count: 0, lockUntil: 0 };
+  }
+  return { count: Number(row.count || 0), lockUntil: Number(row.lock_until || 0) };
+}
+
+export async function recordFailedLoginAttempt(ip: string): Promise<{ count: number; lockUntil: number }> {
+  const supabase = getSupabase();
+  const key = `admin_fail:${ip}`;
+  const nowMs = Date.now();
+  const { data, error } = await supabase
+    .from('security_rate_limits')
+    .select('count, window_start')
+    .eq('key', key)
+    .maybeSingle();
+  if (error) throwClassifiedSupabaseError(error);
+
+  const row = data as { count: number; window_start: number } | null;
+  const expiredWindow = !row || nowMs - Number(row.window_start) > 15 * 60_000;
+  const nextCount = expiredWindow ? 1 : Number(row.count || 0) + 1;
+  const windowStart = expiredWindow ? nowMs : Number(row.window_start);
+  const lockUntil = nextCount >= 5 ? nowMs + (nextCount >= 8 ? 5 * 60_000 : 60_000) : 0;
+
+  const { error: upErr } = await supabase.from('security_rate_limits').upsert(
+    {
+      key,
+      count: nextCount,
+      window_start: windowStart,
+      lock_until: lockUntil,
+      updated_at: new Date(nowMs).toISOString(),
+    },
+    { onConflict: 'key' }
+  );
+  if (upErr) throwClassifiedSupabaseError(upErr);
+  return { count: nextCount, lockUntil };
+}
+
+export async function clearFailedLoginAttempts(ip: string): Promise<void> {
+  const supabase = getSupabase();
+  const { error } = await supabase.from('security_rate_limits').delete().eq('key', `admin_fail:${ip}`);
+  if (error) throwClassifiedSupabaseError(error);
+}
+
+export async function createLoginRequest(input: {
+  ipAddress: string;
+  userAgent: string;
+  deviceSummary: string;
+  requestSecretHash: string;
+  expiresAt: string;
+}): Promise<PendingLoginRequest> {
+  const supabase = getSupabase();
+  const id = `REQ-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+  const nowIso = new Date().toISOString();
+  const { error } = await supabase.from('admin_login_requests').insert({
+    id,
+    request_secret_hash: input.requestSecretHash,
+    status: 'pending',
+    ip_address: input.ipAddress,
+    user_agent: input.userAgent.slice(0, 300),
+    device_summary: input.deviceSummary,
+    approved_by: null,
+    expires_at: input.expiresAt,
+    decided_at: null,
+    consumed_at: null,
+    created_at: nowIso,
+  });
+  if (error) throwClassifiedSupabaseError(error);
+
+  return {
+    id,
+    status: 'pending',
+    ipAddress: input.ipAddress,
+    deviceSummary: input.deviceSummary,
+    approvedBy: null,
+    expiresAt: input.expiresAt,
+    createdAt: nowIso,
+  };
+}
+
+export async function getLoginRequestById(id: string): Promise<LoginRequestRecord | null> {
+  const supabase = getSupabase();
+  const { data, error } = await supabase.from('admin_login_requests').select('*').eq('id', id).maybeSingle();
+  if (error) throwClassifiedSupabaseError(error);
+  if (!data) return null;
+
+  const row = data as {
+    id: string;
+    request_secret_hash: string;
+    status: 'pending' | 'approved' | 'rejected' | 'expired';
+    ip_address: string;
+    user_agent: string;
+    device_summary: string;
+    approved_by: string | null;
+    expires_at: string;
+    consumed_at: string | null;
+    created_at: string;
+  };
+
+  let effectiveStatus = row.status;
+  if (effectiveStatus === 'pending' && new Date(row.expires_at).getTime() <= Date.now()) {
+    effectiveStatus = 'expired';
+    await supabase.from('admin_login_requests').update({ status: 'expired' }).eq('id', id).eq('status', 'pending');
+  }
+
+  return {
+    id: row.id,
+    requestSecretHash: row.request_secret_hash,
+    status: effectiveStatus,
+    ipAddress: row.ip_address,
+    userAgent: row.user_agent,
+    deviceSummary: row.device_summary,
+    approvedBy: row.approved_by,
+    expiresAt: row.expires_at,
+    consumedAt: row.consumed_at,
+    createdAt: row.created_at,
+  };
+}
+
+export async function decideLoginRequest(
+  id: string,
+  decision: 'approved' | 'rejected',
+  actor: string
+): Promise<
+  | { ok: true; request: PendingLoginRequest }
+  | { ok: false; reason: 'not_found' | 'expired' | 'already_decided'; request?: PendingLoginRequest }
+> {
+  const existing = await getLoginRequestById(id);
+  if (!existing) return { ok: false, reason: 'not_found' };
+  if (existing.status === 'expired') return { ok: false, reason: 'expired', request: existing };
+  if (existing.status !== 'pending') return { ok: false, reason: 'already_decided', request: existing };
+
+  const supabase = getSupabase();
+  const nowIso = new Date().toISOString();
+  const { data, error } = await supabase
+    .from('admin_login_requests')
+    .update({ status: decision, approved_by: actor.trim().slice(0, 160), decided_at: nowIso })
+    .eq('id', id)
+    .eq('status', 'pending')
+    .select('id');
+
+  if (error) throwClassifiedSupabaseError(error);
+  if (!data || data.length === 0) {
+    const latest = await getLoginRequestById(id);
+    return { ok: false, reason: 'already_decided', request: latest || existing };
+  }
+
+  const updated = await getLoginRequestById(id);
+  return { ok: true, request: updated! };
+}
+
+export async function consumeApprovedLoginRequest(id: string, requestSecretHash: string): Promise<boolean> {
+  const supabase = getSupabase();
+  const nowIso = new Date().toISOString();
+  const { data, error } = await supabase
+    .from('admin_login_requests')
+    .update({ consumed_at: nowIso })
+    .eq('id', id)
+    .eq('request_secret_hash', requestSecretHash)
+    .eq('status', 'approved')
+    .is('consumed_at', null)
+    .gt('expires_at', nowIso)
+    .select('id');
+
+  if (error) throwClassifiedSupabaseError(error);
+  return Boolean(data && data.length > 0);
+}
+
+export async function recordSecurityLog(input: {
+  eventType: SecurityEventType;
+  status: 'ok' | 'warning' | 'blocked' | 'pending';
+  ipAddress: string;
+  userAgent: string;
+  deviceSummary: string;
+  details: string;
+  actor: string;
+}): Promise<void> {
+  const supabase = getSupabase();
+  const { error } = await supabase.from('security_logs').insert({
+    id: `SEC-${crypto.randomUUID()}`,
+    event_type: input.eventType,
+    status: input.status,
+    ip_address: input.ipAddress.slice(0, 80),
+    user_agent: input.userAgent.slice(0, 300),
+    device_summary: input.deviceSummary.slice(0, 120),
+    details: input.details.slice(0, 300),
+    actor: input.actor.slice(0, 160),
+    created_at: new Date().toISOString(),
+  });
+  if (error) throwClassifiedSupabaseError(error);
+}
+
+export async function listSecurityOverview(): Promise<AdminSecurityOverview> {
+  const supabase = getSupabase();
+  const config = await getAdminSecurityConfig();
+  const nowIso = new Date().toISOString();
+  await supabase.from('admin_login_requests').update({ status: 'expired' }).eq('status', 'pending').lte('expires_at', nowIso);
+
+  const [pendingRes, logsRes] = await Promise.all([
+    supabase
+      .from('admin_login_requests')
+      .select('id, status, ip_address, device_summary, approved_by, expires_at, created_at')
+      .eq('status', 'pending')
+      .order('created_at', { ascending: false })
+      .limit(20),
+    supabase
+      .from('security_logs')
+      .select('id, event_type, status, ip_address, user_agent, device_summary, details, actor, created_at')
+      .order('created_at', { ascending: false })
+      .limit(80),
+  ]);
+
+  if (pendingRes.error) throwClassifiedSupabaseError(pendingRes.error);
+  if (logsRes.error) throwClassifiedSupabaseError(logsRes.error);
+
+  return {
+    config,
+    pendingRequests: ((pendingRes.data || []) as Array<{
+      id: string;
+      status: 'pending' | 'approved' | 'rejected' | 'expired';
+      ip_address: string;
+      device_summary: string;
+      approved_by: string | null;
+      expires_at: string;
+      created_at: string;
+    }>).map((r) => ({
+      id: r.id,
+      status: r.status,
+      ipAddress: r.ip_address,
+      deviceSummary: r.device_summary,
+      approvedBy: r.approved_by,
+      expiresAt: r.expires_at,
+      createdAt: r.created_at,
+    })),
+    logs: ((logsRes.data || []) as Array<{
+      id: string;
+      event_type: SecurityEventType;
+      status: 'ok' | 'warning' | 'blocked' | 'pending';
+      ip_address: string;
+      user_agent: string;
+      device_summary: string;
+      details: string;
+      actor: string;
+      created_at: string;
+    }>).map((l): SecurityLogEntry => ({
+      id: l.id,
+      eventType: l.event_type,
+      status: l.status,
+      ipAddress: l.ip_address,
+      userAgent: l.user_agent,
+      deviceSummary: l.device_summary,
+      details: l.details,
+      actor: l.actor,
+      createdAt: l.created_at,
+    })),
+  };
 }
 
 export async function findClientPublicByQuery(rawQuery: string): Promise<ClientCardData | null> {
@@ -608,6 +979,7 @@ export async function listClientsAdmin(search: string): Promise<ClientAdminRecor
     const lastVisitAt = lastVisitByClient.get(row.id) || row.created_at;
     return {
       ...mapRawClientToCardData(row, Number(row.member_number ?? 1), lastVisitAt, history),
+      cedula: row.cedula,
       celular: row.celular,
       birthYear: row.birth_year,
     };
