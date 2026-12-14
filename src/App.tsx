@@ -113,36 +113,36 @@ export default function App() {
     <div className="min-h-[100dvh] bg-[#F6F0E6] text-[#1E1E1E] flex flex-col">
       {/* Top Bar: Clean 3-zone header */}
       <header className="sticky top-0 z-30 pt-safe border-b border-[#5D3A1A]/12 bg-[#F6F0E6]">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6">
           <button
             type="button"
             onClick={() => setMode('client')}
-            className="inline-flex items-center gap-2.5 font-display text-xl sm:text-2xl font-semibold tracking-tight text-[#5D3A1A] whitespace-nowrap shrink-0 focus:outline-none"
+            className="inline-flex min-w-0 items-center gap-2 sm:gap-2.5 font-display text-[17px] sm:text-2xl font-semibold tracking-tight text-[#5D3A1A] focus:outline-none"
           >
             <img
               src="/logo-marobel.png?v=5"
               alt={`Logo ${config.spaName}`}
-              className="h-9 w-9 sm:h-10 sm:w-10 rounded-lg object-contain shrink-0"
+              className="h-7 w-7 sm:h-10 sm:w-10 rounded-lg object-contain shrink-0"
             />
-            <span>{config.spaName}</span>
+            <span className="truncate">{config.spaName}</span>
           </button>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <PWAInstallButton />
             {mode === 'client' ? (
               <button
                 type="button"
                 onClick={() => setMode('admin')}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#5D3A1A]/20 px-3.5 text-xs font-semibold text-[#5D3A1A] transition hover:bg-[#E5D7C5] whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[38px] sm:min-h-[40px] items-center gap-1 sm:gap-1.5 rounded-xl border border-[#5D3A1A]/20 px-2.5 sm:px-3.5 text-[11px] sm:text-xs font-semibold text-[#5D3A1A] transition hover:bg-[#E5D7C5] whitespace-nowrap shrink-0"
               >
-                <Shield className="h-3.5 w-3.5 text-[#9E6B3B]" aria-hidden="true" />
+                <Shield className="h-3.5 w-3.5 text-[#9E6B3B] shrink-0" aria-hidden="true" />
                 <span>Acceso Spa</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={() => setMode('client')}
-                className="inline-flex min-h-[40px] items-center rounded-xl border border-[#5D3A1A]/20 px-3.5 text-xs font-semibold text-[#5D3A1A] transition hover:bg-[#E5D7C5] whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[38px] sm:min-h-[40px] items-center rounded-xl border border-[#5D3A1A]/20 px-2.5 sm:px-3.5 text-[11px] sm:text-xs font-semibold text-[#5D3A1A] transition hover:bg-[#E5D7C5] whitespace-nowrap shrink-0"
               >
                 Vista Clienta
               </button>

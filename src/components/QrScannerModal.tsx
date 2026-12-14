@@ -93,11 +93,14 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
             if (Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) {
               advancedConstraints.push({ focusMode: 'continuous' });
             }
-            if (caps.zoom && typeof caps.zoom.min === 'number' && typeof caps.zoom.max === 'number') {
-              const autoZoom = Math.min(caps.zoom.max, Math.max(caps.zoom.min, 1.5));
-              if (autoZoom > caps.zoom.min) {
-                advancedConstraints.push({ zoom: autoZoom });
-              }
+            if (
+              caps.zoom &&
+              typeof caps.zoom.min === 'number' &&
+              typeof caps.zoom.max === 'number' &&
+              caps.zoom.min <= 1 &&
+              caps.zoom.max >= 1
+            ) {
+              advancedConstraints.push({ zoom: 1 });
             }
             if (advancedConstraints.length > 0) {
               await videoTrack.applyConstraints({
@@ -224,7 +227,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
           </button>
         </div>
 
-        <div className="mt-4 overflow-hidden rounded-2xl border border-[#9E6B3B]/30 bg-[#1E1E1E] relative aspect-square max-h-[300px] w-full flex items-center justify-center">
+        <div className="mt-4 overflow-hidden rounded-2xl border border-[#9E6B3B]/30 bg-[#1E1E1E] relative aspect-[4/3] sm:aspect-square max-h-[260px] sm:max-h-[300px] w-full flex items-center justify-center">
           {cameraError ? (
             <div className="p-6 text-center text-sm text-[#F6F0E6]/90">
               <Camera className="mx-auto h-8 w-8 text-[#E3B8A8] mb-2" aria-hidden="true" />
@@ -241,20 +244,20 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
               />
               <canvas ref={canvasRef} className="hidden" />
               <div
-                className="pointer-events-none absolute inset-10 rounded-2xl border-2 border-[#E3B8A8]/80 shadow-[0_0_0_9999px_rgba(30,30,30,0.35)]"
+                className="pointer-events-none absolute inset-6 sm:inset-10 rounded-2xl border-2 border-[#E3B8A8]/80 shadow-[0_0_0_9999px_rgba(30,30,30,0.35)]"
                 aria-hidden="true"
               />
             </>
           )}
         </div>
 
-        <form onSubmit={handleManualSubmit} className="mt-4 flex gap-2">
+        <form onSubmit={handleManualSubmit} className="mt-4 flex items-center gap-2">
           <input
             type="text"
             value={manualCode}
             onChange={(e) => setManualCode(e.target.value)}
             placeholder="O escribe el ID (ej. MRB-7K4P)"
-            className="min-h-[44px] flex-1 rounded-xl border border-[#9E6B3B]/35 bg-white/80 px-3.5 text-sm text-[#1E1E1E] placeholder:text-[#5D3A1A]/45 focus:border-[#5D3A1A] focus:outline-none"
+            className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-[#9E6B3B]/35 bg-white/80 px-3 text-sm text-[#1E1E1E] placeholder:text-[#5D3A1A]/45 focus:border-[#5D3A1A] focus:outline-none"
           />
           <button
             type="submit"

@@ -40,15 +40,7 @@
   }
 }
 
-/* Prevent Android and iOS browsers from auto-zooming when focusing inputs < 16px */
-@media (hover: none) and (pointer: coarse) {
-  input,
-  select,
-  textarea {
-    font-size: 16px !important;
-  }
-}
-
+/* Prevent iOS Safari from auto-zooming when focusing inputs < 16px */
 @supports (-webkit-touch-callout: none) {
   input,
   select,

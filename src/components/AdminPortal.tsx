@@ -1171,21 +1171,21 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
           {/* Controles principales: Escáner QR + Nueva Clienta + Buscador + Filtros */}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2 sm:w-auto">
+            <div className="flex flex-wrap items-center gap-2 sm:w-auto">
               <button
                 type="button"
                 onClick={() => setScannerOpen(true)}
-                className="inline-flex min-h-[48px] flex-1 sm:flex-none items-center justify-center gap-2 rounded-2xl bg-[#9E6B3B] px-5 text-sm font-semibold text-[#F6F0E6] shadow-sm transition hover:bg-[#5D3A1A] active:scale-[0.99] whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[46px] flex-1 sm:flex-none items-center justify-center gap-2 rounded-2xl bg-[#9E6B3B] px-4 sm:px-5 text-sm font-semibold text-[#F6F0E6] shadow-sm transition hover:bg-[#5D3A1A] active:scale-[0.99] whitespace-nowrap"
               >
-                <QrCode className="h-4 w-4" aria-hidden="true" />
+                <QrCode className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>Escanear QR</span>
               </button>
               <button
                 type="button"
                 onClick={openCreateModal}
-                className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-2xl bg-[#5D3A1A] px-4 text-sm font-semibold text-[#F6F0E6] transition hover:bg-[#1E1E1E] whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#5D3A1A] px-4 text-sm font-semibold text-[#F6F0E6] transition hover:bg-[#1E1E1E] whitespace-nowrap shrink-0"
               >
-                <UserPlus className="h-4 w-4" aria-hidden="true" />
+                <UserPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>Nueva</span>
               </button>
             </div>
@@ -1840,7 +1840,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         aria-label="Navegación de administradora"
         className="fixed bottom-0 left-0 right-0 z-30 border-t border-[#5D3A1A]/15 bg-[#F6F0E6]/95 backdrop-blur-md lg:hidden pb-safe"
       >
-        <div className="mx-auto grid max-w-lg grid-cols-4 items-center h-14">
+        <div className="mx-auto grid max-w-lg grid-cols-4 items-center min-h-[56px]">
           {(
             [
               { id: 'clientes', label: 'Clientas', icon: Users },
@@ -1856,11 +1856,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex h-full flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition ${
+                className={`flex min-h-[54px] flex-col items-center justify-center gap-0.5 px-1 py-1 text-[11px] leading-tight font-medium transition ${
                   active ? 'text-[#5D3A1A] font-semibold' : 'text-[#5D3A1A]/60'
                 }`}
               >
-                <Icon className={`h-5 w-5 ${active ? 'text-[#9E6B3B]' : ''}`} aria-hidden="true" />
+                <Icon className={`h-5 w-5 shrink-0 ${active ? 'text-[#9E6B3B]' : ''}`} aria-hidden="true" />
                 <span>{tab.label}</span>
               </button>
             );
@@ -2045,16 +2045,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 </div>
 
                 {/* Botones táctiles grandes en 1 paso */}
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
                   {config.services.map((srv) => (
                     <button
                       key={srv}
                       type="button"
                       disabled={actionBusy || heartLockSeconds > 0}
                       onClick={() => void handleOneStepHeart(1, srv)}
-                      className="flex min-h-[54px] items-center justify-between gap-2 rounded-2xl border border-[#9E6B3B]/35 bg-white/90 px-3.5 py-2.5 text-left text-xs sm:text-sm font-semibold text-[#5D3A1A] shadow-2xs transition hover:border-[#9E6B3B] hover:bg-[#E5D7C5]/60 active:scale-[0.98] disabled:opacity-45"
+                      className="flex min-h-[52px] items-center justify-between gap-2 rounded-2xl border border-[#9E6B3B]/35 bg-white/90 px-3 py-2 text-left text-xs sm:text-sm font-semibold text-[#5D3A1A] shadow-2xs transition hover:border-[#9E6B3B] hover:bg-[#E5D7C5]/60 active:scale-[0.98] disabled:opacity-45"
                     >
-                      <span className="truncate">{srv}</span>
+                      <span className="leading-tight break-words line-clamp-2">{srv}</span>
                       <span className="inline-flex h-7 w-7 items-center justify-center rounded-xl bg-[#9E6B3B] text-[#F6F0E6] shrink-0">
                         <Plus className="h-4 w-4" aria-hidden="true" />
                       </span>
@@ -2063,13 +2063,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 </div>
 
                 {/* Otro servicio personalizado */}
-                <div className="flex gap-2">
+                <div className="flex items-center gap-2">
                   <input
                     type="text"
                     value={customService}
                     onChange={(e) => setCustomService(e.target.value)}
                     placeholder="Otro servicio o producto..."
-                    className="min-h-[46px] flex-1 rounded-xl border border-[#9E6B3B]/30 bg-white/85 px-3 text-xs sm:text-sm text-[#1E1E1E] placeholder:text-[#5D3A1A]/45 focus:border-[#5D3A1A] focus:outline-none"
+                    className="min-h-[46px] min-w-0 flex-1 rounded-xl border border-[#9E6B3B]/30 bg-white/85 px-3 text-xs sm:text-sm text-[#1E1E1E] placeholder:text-[#5D3A1A]/45 focus:border-[#5D3A1A] focus:outline-none"
                   />
                   <button
                     type="button"
@@ -2089,7 +2089,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               <p className="text-[11px] font-semibold text-[#5D3A1A]/75 mb-2">
                 Enviar mensaje por WhatsApp
               </p>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="flex flex-wrap gap-2">
                 {(
                   [
                     { id: 'bienvenida', label: 'Bienvenida' },
@@ -2107,17 +2107,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     )}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-xl border border-[#9E6B3B]/30 bg-white/80 px-2 text-[11px] font-semibold text-[#5D3A1A] hover:bg-[#E5D7C5] whitespace-nowrap"
+                    className="inline-flex min-h-[40px] flex-1 basis-[calc(33.333%-0.4rem)] min-w-[98px] items-center justify-center gap-1 rounded-xl border border-[#9E6B3B]/30 bg-white/80 px-2.5 text-[11px] font-semibold text-[#5D3A1A] hover:bg-[#E5D7C5] whitespace-nowrap"
                   >
                     <MessageCircle className="h-3.5 w-3.5 text-[#9E6B3B] shrink-0" aria-hidden="true" />
-                    <span className="truncate">{tpl.label}</span>
+                    <span>{tpl.label}</span>
                   </a>
                 ))}
               </div>
             </div>
 
             {/* Corrección -1 Corazón + ID */}
-            <div className="mt-3.5 flex items-center justify-between border-t border-[#5D3A1A]/10 pt-3">
+            <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#5D3A1A]/10 pt-3">
               {!confirmRemoveHeart ? (
                 <button
                   type="button"

@@ -358,7 +358,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
     return (
       <div className="mx-auto w-full max-w-5xl px-4 pb-[calc(3rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:pt-8">
         {/* Top utility bar: Tier info + Discrete switch account button */}
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs text-[#5D3A1A]/80 min-w-0">
             <span className="font-semibold text-[#9E6B3B] tabular-nums whitespace-nowrap">
               {formatMemberNumber(client.memberNumber)}
@@ -373,10 +373,10 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
           <button
             type="button"
             onClick={handleResetView}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-[#5D3A1A]/80 transition hover:bg-[#E5D7C5]/75 hover:text-[#5D3A1A] whitespace-nowrap shrink-0"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium text-[#5D3A1A]/80 transition hover:bg-[#E5D7C5]/75 hover:text-[#5D3A1A] whitespace-nowrap shrink-0"
           >
-            <LogOut className="h-3.5 w-3.5 text-[#9E6B3B]" aria-hidden="true" />
-            <span>Cambiar cuenta / Salir</span>
+            <LogOut className="h-3.5 w-3.5 text-[#9E6B3B] shrink-0" aria-hidden="true" />
+            <span>Cambiar cuenta</span>
           </button>
         </div>
 
@@ -659,7 +659,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({ config }) => {
               </button>
             </form>
 
-            <div className="mt-6 border-t border-[#5D3A1A]/10 pt-5 flex items-center justify-between gap-3">
+            <div className="mt-6 border-t border-[#5D3A1A]/10 pt-5 flex flex-wrap items-center justify-between gap-2.5">
               <span className="text-xs text-[#5D3A1A]/80">¿Aún no tienes tarjeta digital?</span>
               <button
                 type="button"
