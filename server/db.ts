@@ -31,6 +31,7 @@ export interface LoyaltyStore {
   updateSpaConfig: (input: {
     reward5Hearts: string;
     rewardBirthday: string;
+    welcomeMessage?: string;
     whatsappNumber?: string;
     whatsappTemplateWelcome?: string;
     whatsappTemplateBirthday?: string;

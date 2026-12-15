@@ -64,8 +64,9 @@ CREATE INDEX IF NOT EXISTS idx_canjes_created
 CREATE TABLE IF NOT EXISTS public.spa_config (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   spa_name TEXT NOT NULL,
-  reward_5_hearts TEXT NOT NULL,
-  reward_birthday TEXT NOT NULL,
+  reward_5_hearts TEXT NOT NULL DEFAULT '',
+  reward_birthday TEXT NOT NULL DEFAULT '',
+  welcome_message TEXT NOT NULL DEFAULT '',
   whatsapp_number TEXT NOT NULL DEFAULT '',
   services_json JSONB NOT NULL,
   admin_email TEXT NOT NULL,
@@ -80,6 +81,7 @@ CREATE TABLE IF NOT EXISTS public.spa_config (
 );
 
 ALTER TABLE public.spa_config
+  ADD COLUMN IF NOT EXISTS welcome_message TEXT NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS alert_email_primary TEXT NOT NULL DEFAULT 'adridel2300@gmail.com',
   ADD COLUMN IF NOT EXISTS alert_email_secondary TEXT NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS require_login_approval BOOLEAN NOT NULL DEFAULT TRUE;
@@ -89,6 +91,7 @@ INSERT INTO public.spa_config (
   spa_name,
   reward_5_hearts,
   reward_birthday,
+  welcome_message,
   whatsapp_number,
   services_json,
   admin_email,
@@ -103,8 +106,9 @@ INSERT INTO public.spa_config (
 ) VALUES (
   1,
   'Marobel Beauty Studio',
-  'Servicio de Manicure Spa o 50% de descuento en tu ritual favorito',
-  'Ritual facial hidratante express de cortesía en tu mes especial',
+  '',
+  '',
+  '',
   '',
   '["Uñas","Cabello","Cejas","Pestañas","Limpieza Facial","Masaje","Makeup"]'::jsonb,
   'adridel2300@gmail.com',
@@ -112,12 +116,17 @@ INSERT INTO public.spa_config (
   '',
   TRUE,
   NULL,
-  '¡Bienvenida a {spaName}, {nombre}! Ya está activa tu tarjeta digital de fidelidad. Con cada visita sumas un corazón y al completar 10 recibes: {reward}. ¡Te esperamos pronto!',
-  '¡Feliz cumpleaños, {nombre}! En {spaName} queremos celebrar contigo tu mes especial. Tienes disponible tu regalo de cumpleaños: {reward}. Escríbenos para agendar tu cita y consentirte.',
-  'Hola {nombre}, gracias por preferir {spaName}. ¡Te esperamos pronto!',
+  '',
+  '',
+  '',
   NOW()
 ) ON CONFLICT (id) DO UPDATE SET
   spa_name = CASE WHEN public.spa_config.spa_name = 'Marobel Studio' THEN 'Marobel Beauty Studio' ELSE public.spa_config.spa_name END,
+  reward_5_hearts = CASE WHEN public.spa_config.reward_5_hearts = 'Servicio de Manicure Spa o 50% de descuento en tu ritual favorito' THEN '' ELSE public.spa_config.reward_5_hearts END,
+  reward_birthday = CASE WHEN public.spa_config.reward_birthday = 'Ritual facial hidratante express de cortesía en tu mes especial' THEN '' ELSE public.spa_config.reward_birthday END,
+  whatsapp_template_welcome = CASE WHEN public.spa_config.whatsapp_template_welcome = '¡Bienvenida a {spaName}, {nombre}! Ya está activa tu tarjeta digital de fidelidad. Con cada visita sumas un corazón y al completar 10 recibes: {reward}. ¡Te esperamos pronto!' THEN '' ELSE public.spa_config.whatsapp_template_welcome END,
+  whatsapp_template_birthday = CASE WHEN public.spa_config.whatsapp_template_birthday = '¡Feliz cumpleaños, {nombre}! En {spaName} queremos celebrar contigo tu mes especial. Tienes disponible tu regalo de cumpleaños: {reward}. Escríbenos para agendar tu cita y consentirte.' THEN '' ELSE public.spa_config.whatsapp_template_birthday END,
+  whatsapp_template_reminder = CASE WHEN public.spa_config.whatsapp_template_reminder = 'Hola {nombre}, gracias por preferir {spaName}. ¡Te esperamos pronto!' THEN '' ELSE public.spa_config.whatsapp_template_reminder END,
   services_json = COALESCE(public.spa_config.services_json, '["Uñas","Cabello","Cejas","Pestañas","Limpieza Facial","Masaje","Makeup"]'::jsonb);
 
 CREATE TABLE IF NOT EXISTS public.admin_login_requests (

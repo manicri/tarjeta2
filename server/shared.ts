@@ -18,14 +18,65 @@ export const DEFAULT_SERVICES = [
   'Makeup',
 ];
 
-export const DEFAULT_WHATSAPP_TEMPLATE_WELCOME =
+export const LEGACY_DEFAULT_REWARD_5_HEARTS =
+  'Servicio de Manicure Spa o 50% de descuento en tu ritual favorito';
+
+export const LEGACY_DEFAULT_REWARD_BIRTHDAY =
+  'Ritual facial hidratante express de cortesía en tu mes especial';
+
+export const LEGACY_DEFAULT_WHATSAPP_TEMPLATE_WELCOME =
   '¡Bienvenida a {spaName}, {nombre}! Ya está activa tu tarjeta digital de fidelidad. Con cada visita sumas un corazón y al completar 10 recibes: {reward}. ¡Te esperamos pronto!';
 
-export const DEFAULT_WHATSAPP_TEMPLATE_BIRTHDAY =
+export const LEGACY_DEFAULT_WHATSAPP_TEMPLATE_BIRTHDAY =
   '¡Feliz cumpleaños, {nombre}! En {spaName} queremos celebrar contigo tu mes especial. Tienes disponible tu regalo de cumpleaños: {reward}. Escríbenos para agendar tu cita y consentirte.';
 
-export const DEFAULT_WHATSAPP_TEMPLATE_REMINDER =
+export const LEGACY_DEFAULT_WHATSAPP_TEMPLATE_REMINDER =
   'Hola {nombre}, gracias por preferir {spaName}. ¡Te esperamos pronto!';
+
+export function stripLegacyMessage(value: string | null | undefined, legacyValue: string): string {
+  const clean = (value ?? '').trim();
+  return clean === legacyValue ? '' : (value ?? '');
+}
+
+const WELCOME_ENVELOPE_PREFIX = '{"__v":2,';
+
+export function decodeWelcomeEnvelope(raw: string | null | undefined): {
+  welcomeMessage: string;
+  whatsappTemplateWelcome: string;
+  isEnvelope: boolean;
+} {
+  const str = raw ?? '';
+  if (str.startsWith(WELCOME_ENVELOPE_PREFIX)) {
+    try {
+      const parsed = JSON.parse(str) as { __v?: number; appWelcome?: unknown; waWelcome?: unknown };
+      if (parsed && parsed.__v === 2) {
+        return {
+          welcomeMessage: typeof parsed.appWelcome === 'string' ? parsed.appWelcome : '',
+          whatsappTemplateWelcome:
+            typeof parsed.waWelcome === 'string'
+              ? stripLegacyMessage(parsed.waWelcome, LEGACY_DEFAULT_WHATSAPP_TEMPLATE_WELCOME)
+              : '',
+          isEnvelope: true,
+        };
+      }
+    } catch {
+      // Fall through to plain text
+    }
+  }
+  return {
+    welcomeMessage: '',
+    whatsappTemplateWelcome: stripLegacyMessage(str, LEGACY_DEFAULT_WHATSAPP_TEMPLATE_WELCOME),
+    isEnvelope: false,
+  };
+}
+
+export function encodeWelcomeEnvelope(appWelcome: string, waWelcome: string): string {
+  return JSON.stringify({
+    __v: 2,
+    appWelcome,
+    waWelcome,
+  });
+}
 
 export const MONTH_NAMES_ES = [
   'Enero',

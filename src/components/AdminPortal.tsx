@@ -22,6 +22,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Star,
+  Trash2,
   UserPlus,
   Users,
   X,
@@ -162,6 +163,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   // Spa & Security Settings
   const [cfgReward5, setCfgReward5] = useState(config.reward5Hearts);
   const [cfgRewardBirthday, setCfgRewardBirthday] = useState(config.rewardBirthday);
+  const [cfgWelcomeMessage, setCfgWelcomeMessage] = useState(config.welcomeMessage || '');
   const [cfgWhatsappNumber, setCfgWhatsappNumber] = useState(config.whatsappNumber || '');
   const [cfgServicesText, setCfgServicesText] = useState(config.services.join(', '));
   const [cfgTplWelcome, setCfgTplWelcome] = useState(config.whatsappTemplateWelcome || '');
@@ -179,6 +181,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   useEffect(() => {
     setCfgReward5(config.reward5Hearts);
     setCfgRewardBirthday(config.rewardBirthday);
+    setCfgWelcomeMessage(config.welcomeMessage || '');
     setCfgWhatsappNumber(config.whatsappNumber || '');
     setCfgServicesText(config.services.join(', '));
     setCfgTplWelcome(config.whatsappTemplateWelcome || '');
@@ -738,6 +741,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         body: JSON.stringify({
           reward5Hearts: cfgReward5,
           rewardBirthday: cfgRewardBirthday,
+          welcomeMessage: cfgWelcomeMessage,
           whatsappNumber: cfgWhatsappNumber,
           whatsappTemplateWelcome: cfgTplWelcome,
           whatsappTemplateBirthday: cfgTplBirthday,
@@ -1617,34 +1621,81 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             </p>
 
             <form onSubmit={handleSaveConfig} className="mt-6 space-y-4">
-              <div>
-                <label htmlFor="cfg-reward5" className="block text-xs font-semibold text-[#5D3A1A] mb-1.5">
-                  Premio al completar 10 corazones
-                </label>
-                <input
-                  id="cfg-reward5"
-                  type="text"
-                  required
-                  value={cfgReward5}
-                  onChange={(e) => setCfgReward5(e.target.value)}
-                  placeholder="Ej. Hidratación capilar o diseño de cejas gratis"
-                  className="min-h-[46px] w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 px-3.5 text-sm text-[#1E1E1E] focus:border-[#5D3A1A] focus:outline-none"
-                />
-              </div>
+              <div className="space-y-4 rounded-2xl border border-[#9E6B3B]/25 bg-[#F6F0E6]/65 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-[#5D3A1A] uppercase tracking-wide">
+                      Mensajes de la Tarjeta (100% Editables)
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#5D3A1A]/75">
+                      Todo lo que escribas aquí se mostrará tal cual en la tarjeta del cliente. Tokens opcionales: {`{nombre}`}, {`{spaName}`}.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCfgWelcomeMessage('');
+                      setCfgReward5('');
+                      setCfgRewardBirthday('');
+                      setCfgTplWelcome('');
+                      setCfgTplBirthday('');
+                      setCfgTplReminder('');
+                      setCfgNotice({
+                        type: 'ok',
+                        text: 'Mensajes vaciados. Escribe los nuevos textos y presiona Guardar cambios.',
+                      });
+                    }}
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-[#9E6B3B]/35 bg-white px-3 text-[11px] font-semibold text-[#5D3A1A] hover:bg-[#E5D7C5] shrink-0"
+                  >
+                    <Trash2 className="h-3.5 w-3.5 text-[#9E6B3B]" aria-hidden="true" />
+                    <span>Vaciar mensajes</span>
+                  </button>
+                </div>
 
-              <div>
-                <label htmlFor="cfg-bday" className="block text-xs font-semibold text-[#5D3A1A] mb-1.5">
-                  Regalo de cumpleaños del mes
-                </label>
-                <input
-                  id="cfg-bday"
-                  type="text"
-                  required
-                  value={cfgRewardBirthday}
-                  onChange={(e) => setCfgRewardBirthday(e.target.value)}
-                  placeholder="Ej. Ritual facial hidratante express de cortesía"
-                  className="min-h-[46px] w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 px-3.5 text-sm text-[#1E1E1E] focus:border-[#5D3A1A] focus:outline-none"
-                />
+                <div>
+                  <label htmlFor="cfg-welcome" className="block text-xs font-semibold text-[#5D3A1A] mb-1.5">
+                    Mensaje de bienvenida (al crear nuevo usuario)
+                  </label>
+                  <textarea
+                    id="cfg-welcome"
+                    rows={3}
+                    maxLength={500}
+                    value={cfgWelcomeMessage}
+                    onChange={(e) => setCfgWelcomeMessage(e.target.value)}
+                    placeholder="Escribe aquí el mensaje completo que verá la clienta al crear su tarjeta..."
+                    className="w-full rounded-xl border border-[#9E6B3B]/35 bg-white/85 p-3 text-xs sm:text-sm text-[#1E1E1E] placeholder:text-[#5D3A1A]/40 focus:border-[#5D3A1A] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="cfg-reward5" className="block text-xs font-semibold text-[#5D3A1A] mb-1.5">
+                    Mensaje del premio al completar los 10 corazones
+                  </label>
+                  <textarea
+                    id="cfg-reward5"
+                    rows={3}
+                    maxLength={500}
+                    value={cfgReward5}
+                    onChange={(e) => setCfgReward5(e.target.value)}
+                    placeholder="Escribe aquí el mensaje completo que aparecerá al completar los 10 corazones..."
+                    className="w-full rounded-xl border border-[#9E6B3B]/35 bg-white/85 p-3 text-xs sm:text-sm text-[#1E1E1E] placeholder:text-[#5D3A1A]/40 focus:border-[#5D3A1A] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="cfg-bday" className="block text-xs font-semibold text-[#5D3A1A] mb-1.5">
+                    Mensaje del regalo de cumpleaños
+                  </label>
+                  <textarea
+                    id="cfg-bday"
+                    rows={3}
+                    maxLength={500}
+                    value={cfgRewardBirthday}
+                    onChange={(e) => setCfgRewardBirthday(e.target.value)}
+                    placeholder="Escribe aquí el mensaje completo del regalo de cumpleaños..."
+                    className="w-full rounded-xl border border-[#9E6B3B]/35 bg-white/85 p-3 text-xs sm:text-sm text-[#1E1E1E] placeholder:text-[#5D3A1A]/40 focus:border-[#5D3A1A] focus:outline-none"
+                  />
+                </div>
               </div>
 
               <div>
@@ -1694,7 +1745,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label htmlFor="cfg-email-1" className="block text-xs font-semibold text-[#5D3A1A] mb-1">
-                      Correo principal (tuyo)
+                      Correo principal
                     </label>
                     <input
                       id="cfg-email-1"
@@ -1707,14 +1758,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   </div>
                   <div>
                     <label htmlFor="cfg-email-2" className="block text-xs font-semibold text-[#5D3A1A] mb-1">
-                      Segundo correo (correo de tu tía)
+                      Correo secundario
                     </label>
                     <input
                       id="cfg-email-2"
                       type="email"
                       value={cfgAlertEmailSecondary}
                       onChange={(e) => setCfgAlertEmailSecondary(e.target.value)}
-                      placeholder="correo.tia@gmail.com"
+                      placeholder="correo.secundario@gmail.com"
                       className="min-h-[46px] w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 px-3.5 text-sm text-[#1E1E1E] focus:border-[#5D3A1A] focus:outline-none"
                     />
                   </div>
@@ -1757,14 +1808,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
                 <div>
                   <label htmlFor="cfg-tpl-welcome" className="block text-xs font-semibold text-[#5D3A1A] mb-1">
-                    Plantilla: Bienvenida y Registro
+                    Plantilla WhatsApp: Bienvenida y Registro
                   </label>
                   <textarea
                     id="cfg-tpl-welcome"
                     rows={3}
                     value={cfgTplWelcome}
                     onChange={(e) => setCfgTplWelcome(e.target.value)}
-                    className="w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 p-3 text-xs sm:text-sm text-[#1E1E1E] focus:border-[#5D3A1A] focus:outline-none"
+                    placeholder="Opcional: texto personalizado para el botón de WhatsApp de bienvenida..."
+                    className="w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 p-3 text-xs sm:text-sm text-[#1E1E1E] placeholder:text-[#5D3A1A]/40 focus:border-[#5D3A1A] focus:outline-none"
                   />
                   <p className="mt-1 text-[11px] text-[#5D3A1A]/70">
                     Tokens disponibles: {`{spaName}`}, {`{nombre}`}, {`{reward}`}
@@ -1773,27 +1825,29 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
                 <div>
                   <label htmlFor="cfg-tpl-bday" className="block text-xs font-semibold text-[#5D3A1A] mb-1">
-                    Plantilla: Cumpleaños del Mes
+                    Plantilla WhatsApp: Cumpleaños del Mes
                   </label>
                   <textarea
                     id="cfg-tpl-bday"
                     rows={3}
                     value={cfgTplBirthday}
                     onChange={(e) => setCfgTplBirthday(e.target.value)}
-                    className="w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 p-3 text-xs sm:text-sm text-[#1E1E1E] focus:border-[#5D3A1A] focus:outline-none"
+                    placeholder="Opcional: texto personalizado para felicitar por WhatsApp..."
+                    className="w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 p-3 text-xs sm:text-sm text-[#1E1E1E] placeholder:text-[#5D3A1A]/40 focus:border-[#5D3A1A] focus:outline-none"
                   />
                 </div>
 
                 <div>
                   <label htmlFor="cfg-tpl-reminder" className="block text-xs font-semibold text-[#5D3A1A] mb-1">
-                    Plantilla: Te extrañamos / Recordatorio de visita
+                    Plantilla WhatsApp: Te extrañamos / Recordatorio de visita
                   </label>
                   <textarea
                     id="cfg-tpl-reminder"
                     rows={3}
                     value={cfgTplReminder}
                     onChange={(e) => setCfgTplReminder(e.target.value)}
-                    className="w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 p-3 text-xs sm:text-sm text-[#1E1E1E] focus:border-[#5D3A1A] focus:outline-none"
+                    placeholder="Opcional: texto personalizado para recordar visita por WhatsApp..."
+                    className="w-full rounded-xl border border-[#9E6B3B]/35 bg-[#F6F0E6]/60 p-3 text-xs sm:text-sm text-[#1E1E1E] placeholder:text-[#5D3A1A]/40 focus:border-[#5D3A1A] focus:outline-none"
                   />
                 </div>
               </div>
@@ -1955,7 +2009,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         <p className="text-xs font-bold text-[#5D3A1A]">
                           Cumpleañera del mes · Regalo disponible
                         </p>
-                        <p className="text-xs text-[#1E1E1E]/80">{config.rewardBirthday}</p>
+                        <p className="text-xs text-[#1E1E1E]/80">
+                          {config.rewardBirthday.trim() || 'Sin mensaje configurado en Ajustes'}
+                        </p>
                       </div>
                     </div>
                     <button
@@ -2011,10 +2067,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         filled ? (
                           <LockOpen className="h-4 w-4 text-[#F6F0E6]" aria-hidden="true" />
                         ) : (
-                          <div className="flex items-center gap-0.5 text-[#5D3A1A]">
-                            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span className="text-[8px] font-bold">9na</span>
-                          </div>
+                          <Lock className="h-4 w-4 text-[#5D3A1A]" aria-hidden="true" />
                         )
                       ) : (
                         <Heart
@@ -2052,7 +2105,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   </span>
                 </div>
                 <p className="text-xs text-[#5D3A1A]">
-                  Recompensa lista: <strong>{config.reward5Hearts}</strong>
+                  {config.reward5Hearts.trim() ? (
+                    <strong>{config.reward5Hearts}</strong>
+                  ) : (
+                    'Premio de 10 corazones listo para canjear (puedes redactar el mensaje en Configuración del Spa).'
+                  )}
                 </p>
                 <button
                   type="button"

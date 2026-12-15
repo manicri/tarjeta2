@@ -119,6 +119,20 @@ export function buildWhatsAppLink(rawPhone: string, message: string): string {
   return phone ? `https://wa.me/${phone}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
 }
 
+export function formatCustomMessage(
+  template: string,
+  client: Pick<ClientCardData, 'nombre' | 'corazones'>,
+  config: Pick<SpaConfigPublic, 'spaName'>
+): string {
+  const fullName = client.nombre.trim().replace(/\s+/g, ' ');
+  const firstName = fullName.split(/\s+/)[0] || fullName;
+  return template
+    .replace(/\{spaName\}/g, config.spaName)
+    .replace(/\{nombreCompleto\}/g, fullName)
+    .replace(/\{nombre\}/g, firstName)
+    .replace(/\{corazones\}/g, String(client.corazones));
+}
+
 export function buildClientClaimWhatsAppUrl(
   client: ClientCardData,
   config: SpaConfigPublic
@@ -127,17 +141,29 @@ export function buildClientClaimWhatsAppUrl(
   const memberCode = formatMemberNumber(client.memberNumber);
   const has10Hearts = client.corazones >= 10;
   const hasBirthday = client.birthdayGiftAvailable;
+  const reward10Text = config.reward5Hearts.trim()
+    ? formatCustomMessage(config.reward5Hearts.trim(), client, config)
+    : '';
+  const rewardBdayText = config.rewardBirthday.trim()
+    ? formatCustomMessage(config.rewardBirthday.trim(), client, config)
+    : '';
 
   let benefitText = '';
   if (has10Hearts && hasBirthday) {
-    benefitText = `tengo disponibles mi premio de 10 corazones (${config.reward5Hearts}) y mi regalo de cumpleaños (${config.rewardBirthday})`;
+    const r10 = reward10Text ? ` (${reward10Text})` : '';
+    const rBday = rewardBdayText ? ` (${rewardBdayText})` : '';
+    benefitText = `tengo disponibles mi premio de 10 corazones${r10} y mi regalo de cumpleaños${rBday}`;
   } else if (has10Hearts) {
-    benefitText = `completé mis 10 corazones y quiero reclamar mi premio: ${config.reward5Hearts}`;
+    benefitText = reward10Text
+      ? `completé mis 10 corazones y quiero reclamar mi premio: ${reward10Text}`
+      : 'completé mis 10 corazones y quiero reclamar mi premio';
   } else {
-    benefitText = `estoy en mi mes de cumpleaños y quiero reclamar mi regalo especial: ${config.rewardBirthday}`;
+    benefitText = rewardBdayText
+      ? `estoy en mi mes de cumpleaños y quiero reclamar mi regalo: ${rewardBdayText}`
+      : 'estoy en mi mes de cumpleaños y quiero reclamar mi regalo';
   }
 
-  const message = `Hola ${config.spaName}, soy ${firstName} (${memberCode}). ¡Qué alegría! Ya ${benefitText}. Me gustaría agendar mi cita.`;
+  const message = `Hola ${config.spaName}, soy ${firstName} (${memberCode}). Ya ${benefitText}. Me gustaría agendar mi cita.`;
   return buildWhatsAppLink(config.whatsappNumber, message);
 }
 
@@ -153,15 +179,24 @@ export function buildAdminClientWhatsAppUrl(
   let rawTemplate = '';
 
   if (template === 'cumpleanos') {
-    rawTemplate = config.whatsappTemplateBirthday || '¡Feliz cumpleaños, {nombre}! En {spaName} queremos celebrar contigo tu mes especial. Tienes disponible tu regalo de cumpleaños: {reward}. Escríbenos para agendar tu cita y consentirte.';
+    rawTemplate =
+      config.whatsappTemplateBirthday.trim() ||
+      config.rewardBirthday.trim() ||
+      '¡Feliz cumpleaños, {nombre}! Te esperamos en {spaName}.';
   } else if (template === 'recordatorio') {
-    rawTemplate = config.whatsappTemplateReminder || 'Hola {nombre}, gracias por preferir {spaName}. ¡Te esperamos pronto!';
+    rawTemplate =
+      config.whatsappTemplateReminder.trim() ||
+      'Hola {nombre}, te esperamos pronto en {spaName}.';
   } else {
-    rawTemplate = config.whatsappTemplateWelcome || '¡Bienvenida a {spaName}, {nombre}! Ya está activa tu tarjeta digital de fidelidad. Con cada visita sumas un corazón y al completar 10 recibes: {reward}. ¡Te esperamos pronto!';
+    rawTemplate =
+      config.whatsappTemplateWelcome.trim() ||
+      config.welcomeMessage.trim() ||
+      '¡Hola {nombre}, bienvenida a {spaName}!';
   }
 
   const message = rawTemplate
     .replace(/\{spaName\}/g, config.spaName)
+    .replace(/\{nombreCompleto\}/g, nombre.trim())
     .replace(/\{nombre\}/g, firstName)
     .replace(/\{reward\}/g, template === 'cumpleanos' ? config.rewardBirthday : config.reward5Hearts);
 

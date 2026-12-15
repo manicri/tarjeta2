@@ -1376,6 +1376,7 @@ export function createApiRouter(options: ApiRouterOptions): Router {
       const body = req.body ?? {};
       const reward5Hearts = typeof body.reward5Hearts === 'string' ? body.reward5Hearts : '';
       const rewardBirthday = typeof body.rewardBirthday === 'string' ? body.rewardBirthday : '';
+      const welcomeMessage = typeof body.welcomeMessage === 'string' ? body.welcomeMessage : '';
       const whatsappNumber = typeof body.whatsappNumber === 'string' ? body.whatsappNumber : '';
       const whatsappTemplateWelcome = typeof body.whatsappTemplateWelcome === 'string' ? body.whatsappTemplateWelcome : '';
       const whatsappTemplateBirthday = typeof body.whatsappTemplateBirthday === 'string' ? body.whatsappTemplateBirthday : '';
@@ -1393,6 +1394,7 @@ export function createApiRouter(options: ApiRouterOptions): Router {
       const result = await store.updateSpaConfig({
         reward5Hearts,
         rewardBirthday,
+        welcomeMessage,
         whatsappNumber,
         whatsappTemplateWelcome,
         whatsappTemplateBirthday,

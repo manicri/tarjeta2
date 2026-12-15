@@ -12,16 +12,17 @@ import type { SpaConfigPublic } from './types';
 
 const DEFAULT_CONFIG: SpaConfigPublic = {
   spaName: 'Marobel Beauty Studio',
-  reward5Hearts: 'Servicio de Manicure Spa o 50% de descuento en tu ritual favorito',
-  rewardBirthday: 'Ritual facial hidratante express de cortesía en tu mes especial',
+  reward5Hearts: '',
+  rewardBirthday: '',
+  welcomeMessage: '',
   whatsappNumber: '',
   services: ['Uñas', 'Cabello', 'Cejas', 'Pestañas', 'Limpieza Facial', 'Masaje', 'Makeup'],
-  whatsappTemplateWelcome: '¡Bienvenida a {spaName}, {nombre}! Ya está activa tu tarjeta digital de fidelidad. Con cada visita sumas un corazón y al completar 10 recibes: {reward}. ¡Te esperamos pronto!',
-  whatsappTemplateBirthday: '¡Feliz cumpleaños, {nombre}! En {spaName} queremos celebrar contigo tu mes especial. Tienes disponible tu regalo de cumpleaños: {reward}. Escríbenos para agendar tu cita y consentirte.',
-  whatsappTemplateReminder: 'Hola {nombre}, gracias por preferir {spaName}. ¡Te esperamos pronto!',
+  whatsappTemplateWelcome: '',
+  whatsappTemplateBirthday: '',
+  whatsappTemplateReminder: '',
 };
 
-const CONFIG_CACHE_KEY = 'marobel_cached_config';
+const CONFIG_CACHE_KEY = 'marobel_cached_config_v2';
 
 function readCachedConfig(): SpaConfigPublic {
   try {
@@ -111,29 +112,29 @@ export default function App() {
 
   return (
     <div className="min-h-[100dvh] bg-[#F6F0E6] text-[#1E1E1E] flex flex-col">
-      {/* Top Bar: Clean 3-zone header */}
+      {/* Top Bar: Clean header showing full brand name on mobile Android & desktop */}
       <header className="sticky top-0 z-30 pt-safe border-b border-[#5D3A1A]/12 bg-[#F6F0E6]">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6">
+        <div className="mx-auto flex min-h-14 max-w-6xl flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-3 py-1.5 sm:h-14 sm:flex-nowrap sm:gap-4 sm:px-6 sm:py-0">
           <button
             type="button"
             onClick={() => setMode('client')}
-            className="inline-flex min-w-0 items-center gap-2 sm:gap-2.5 font-display text-[17px] sm:text-2xl font-semibold tracking-tight text-[#5D3A1A] focus:outline-none"
+            className="inline-flex items-center gap-2 sm:gap-2.5 font-display text-[18px] sm:text-2xl font-semibold tracking-tight text-[#5D3A1A] leading-tight focus:outline-none"
           >
             <img
               src="/logo-marobel.png?v=5"
               alt={`Logo ${config.spaName}`}
               className="h-7 w-7 sm:h-10 sm:w-10 rounded-lg object-contain shrink-0"
             />
-            <span className="truncate">{config.spaName}</span>
+            <span>{config.spaName}</span>
           </button>
 
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <div className="ml-auto flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <PWAInstallButton />
             {mode === 'client' ? (
               <button
                 type="button"
                 onClick={() => setMode('admin')}
-                className="inline-flex min-h-[38px] sm:min-h-[40px] items-center gap-1 sm:gap-1.5 rounded-xl border border-[#5D3A1A]/20 px-2.5 sm:px-3.5 text-[11px] sm:text-xs font-semibold text-[#5D3A1A] transition hover:bg-[#E5D7C5] whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[36px] sm:min-h-[40px] items-center gap-1 sm:gap-1.5 rounded-xl border border-[#5D3A1A]/20 px-2.5 sm:px-3.5 text-[11px] sm:text-xs font-semibold text-[#5D3A1A] transition hover:bg-[#E5D7C5] whitespace-nowrap shrink-0"
               >
                 <Shield className="h-3.5 w-3.5 text-[#9E6B3B] shrink-0" aria-hidden="true" />
                 <span>Acceso Spa</span>
@@ -142,7 +143,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setMode('client')}
-                className="inline-flex min-h-[38px] sm:min-h-[40px] items-center rounded-xl border border-[#5D3A1A]/20 px-2.5 sm:px-3.5 text-[11px] sm:text-xs font-semibold text-[#5D3A1A] transition hover:bg-[#E5D7C5] whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[36px] sm:min-h-[40px] items-center rounded-xl border border-[#5D3A1A]/20 px-2.5 sm:px-3.5 text-[11px] sm:text-xs font-semibold text-[#5D3A1A] transition hover:bg-[#E5D7C5] whitespace-nowrap shrink-0"
               >
                 Vista Clienta
               </button>

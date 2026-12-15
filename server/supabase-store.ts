@@ -19,20 +19,25 @@ import type { LoginRequestRecord } from './db.ts';
 import { isSmtpConfigured } from './mailer.ts';
 import {
   buildHistoryEntries,
+  decodeWelcomeEnvelope,
   DEFAULT_ALERT_EMAIL_PRIMARY,
   DEFAULT_SERVICES,
-  DEFAULT_WHATSAPP_TEMPLATE_BIRTHDAY,
-  DEFAULT_WHATSAPP_TEMPLATE_REMINDER,
-  DEFAULT_WHATSAPP_TEMPLATE_WELCOME,
+  encodeWelcomeEnvelope,
   formatFechaNacimiento,
   generateShortCardId,
   hashPin,
   isValidEmail,
+  LEGACY_DEFAULT_REWARD_5_HEARTS,
+  LEGACY_DEFAULT_REWARD_BIRTHDAY,
+  LEGACY_DEFAULT_WHATSAPP_TEMPLATE_BIRTHDAY,
+  LEGACY_DEFAULT_WHATSAPP_TEMPLATE_REMINDER,
+  LEGACY_DEFAULT_WHATSAPP_TEMPLATE_WELCOME,
   mapRawClientToCardData,
   normalizeCedula,
   normalizePhone,
   type RawClientRow,
   StoreConfigurationError,
+  stripLegacyMessage,
   validateBirthDate,
   verifyPinHash,
 } from './shared.ts';
@@ -42,6 +47,7 @@ interface SupabaseConfigRow {
   spa_name: string;
   reward_5_hearts: string;
   reward_birthday: string;
+  welcome_message?: string | null;
   whatsapp_number: string | null;
   services_json: unknown;
   admin_email: string;
@@ -224,14 +230,51 @@ async function ensureConfigRow(supabase: SupabaseClient): Promise<SupabaseConfig
   }
 
   if (res.data) {
-    return res.data as SupabaseConfigRow;
+    const existing = res.data as SupabaseConfigRow;
+    const nextReward5 = stripLegacyMessage(existing.reward_5_hearts, LEGACY_DEFAULT_REWARD_5_HEARTS);
+    const nextRewardBday = stripLegacyMessage(existing.reward_birthday, LEGACY_DEFAULT_REWARD_BIRTHDAY);
+    const decoded = decodeWelcomeEnvelope(existing.whatsapp_template_welcome);
+    const nextWaBday = stripLegacyMessage(existing.whatsapp_template_birthday, LEGACY_DEFAULT_WHATSAPP_TEMPLATE_BIRTHDAY);
+    const nextWaReminder = stripLegacyMessage(existing.whatsapp_template_reminder, LEGACY_DEFAULT_WHATSAPP_TEMPLATE_REMINDER);
+    const nextWaWelcome = decoded.isEnvelope
+      ? existing.whatsapp_template_welcome ?? ''
+      : decoded.whatsappTemplateWelcome;
+
+    if (
+      nextReward5 !== existing.reward_5_hearts ||
+      nextRewardBday !== existing.reward_birthday ||
+      nextWaWelcome !== (existing.whatsapp_template_welcome ?? '') ||
+      nextWaBday !== (existing.whatsapp_template_birthday ?? '') ||
+      nextWaReminder !== (existing.whatsapp_template_reminder ?? '')
+    ) {
+      await supabase
+        .from('spa_config')
+        .update({
+          reward_5_hearts: nextReward5,
+          reward_birthday: nextRewardBday,
+          whatsapp_template_welcome: nextWaWelcome,
+          whatsapp_template_birthday: nextWaBday,
+          whatsapp_template_reminder: nextWaReminder,
+        })
+        .eq('id', 1);
+      return {
+        ...existing,
+        reward_5_hearts: nextReward5,
+        reward_birthday: nextRewardBday,
+        whatsapp_template_welcome: nextWaWelcome,
+        whatsapp_template_birthday: nextWaBday,
+        whatsapp_template_reminder: nextWaReminder,
+      };
+    }
+
+    return existing;
   }
 
   const seed = {
     id: 1,
     spa_name: 'Marobel Beauty Studio',
-    reward_5_hearts: 'Servicio de Manicure Spa o 50% de descuento en tu ritual favorito',
-    reward_birthday: 'Ritual facial hidratante express de cortesía en tu mes especial',
+    reward_5_hearts: '',
+    reward_birthday: '',
     whatsapp_number: '',
     services_json: DEFAULT_SERVICES,
     admin_email: DEFAULT_ALERT_EMAIL_PRIMARY,
@@ -239,9 +282,9 @@ async function ensureConfigRow(supabase: SupabaseClient): Promise<SupabaseConfig
     alert_email_secondary: '',
     require_login_approval: true,
     admin_pin_hash: null,
-    whatsapp_template_welcome: DEFAULT_WHATSAPP_TEMPLATE_WELCOME,
-    whatsapp_template_birthday: DEFAULT_WHATSAPP_TEMPLATE_BIRTHDAY,
-    whatsapp_template_reminder: DEFAULT_WHATSAPP_TEMPLATE_REMINDER,
+    whatsapp_template_welcome: '',
+    whatsapp_template_birthday: '',
+    whatsapp_template_reminder: '',
     updated_at: new Date().toISOString(),
   };
 
@@ -365,15 +408,29 @@ export async function getPublicConfig(): Promise<SpaConfigPublic> {
   const supabase = getSupabase();
   const row = await ensureConfigRow(supabase);
   const resolvedSpaName = row.spa_name === 'Marobel Studio' ? 'Marobel Beauty Studio' : row.spa_name;
+  const decoded = decodeWelcomeEnvelope(row.whatsapp_template_welcome);
+  const hasWelcomeCol = typeof row.welcome_message === 'string';
+  const resolvedWelcome =
+    hasWelcomeCol && row.welcome_message
+      ? row.welcome_message
+      : decoded.welcomeMessage;
+
   return {
     spaName: resolvedSpaName,
-    reward5Hearts: row.reward_5_hearts,
-    rewardBirthday: row.reward_birthday,
+    reward5Hearts: stripLegacyMessage(row.reward_5_hearts, LEGACY_DEFAULT_REWARD_5_HEARTS),
+    rewardBirthday: stripLegacyMessage(row.reward_birthday, LEGACY_DEFAULT_REWARD_BIRTHDAY),
+    welcomeMessage: resolvedWelcome,
     whatsappNumber: row.whatsapp_number || '',
     services: parseServices(row.services_json),
-    whatsappTemplateWelcome: row.whatsapp_template_welcome || DEFAULT_WHATSAPP_TEMPLATE_WELCOME,
-    whatsappTemplateBirthday: row.whatsapp_template_birthday || DEFAULT_WHATSAPP_TEMPLATE_BIRTHDAY,
-    whatsappTemplateReminder: row.whatsapp_template_reminder || DEFAULT_WHATSAPP_TEMPLATE_REMINDER,
+    whatsappTemplateWelcome: decoded.whatsappTemplateWelcome,
+    whatsappTemplateBirthday: stripLegacyMessage(
+      row.whatsapp_template_birthday,
+      LEGACY_DEFAULT_WHATSAPP_TEMPLATE_BIRTHDAY
+    ),
+    whatsappTemplateReminder: stripLegacyMessage(
+      row.whatsapp_template_reminder,
+      LEGACY_DEFAULT_WHATSAPP_TEMPLATE_REMINDER
+    ),
   };
 }
 
@@ -448,6 +505,7 @@ export async function verifyAdminPin(pin: string): Promise<boolean> {
 export async function updateSpaConfig(input: {
   reward5Hearts: string;
   rewardBirthday: string;
+  welcomeMessage?: string;
   whatsappNumber?: string;
   whatsappTemplateWelcome?: string;
   whatsappTemplateBirthday?: string;
@@ -460,17 +518,21 @@ export async function updateSpaConfig(input: {
 }): Promise<{ ok: true; config: SpaConfigPublic } | { ok: false; error: string }> {
   const reward5 = input.reward5Hearts.trim();
   const rewardBday = input.rewardBirthday.trim();
+  const welcomeMessage = (input.welcomeMessage ?? '').trim();
   const whatsappNumber = normalizePhone(input.whatsappNumber ?? '');
   const whatsappTemplateWelcome = (input.whatsappTemplateWelcome ?? '').trim();
   const whatsappTemplateBirthday = (input.whatsappTemplateBirthday ?? '').trim();
   const whatsappTemplateReminder = (input.whatsappTemplateReminder ?? '').trim();
   const services = input.services.map((s) => s.trim()).filter((s) => s.length > 0).slice(0, 12);
 
-  if (reward5.length < 3 || reward5.length > 180) {
-    return { ok: false, error: 'La descripción del premio de 10 corazones debe tener entre 3 y 180 caracteres.' };
+  if (reward5.length > 500) {
+    return { ok: false, error: 'El mensaje del premio de 10 corazones no puede superar 500 caracteres.' };
   }
-  if (rewardBday.length < 3 || rewardBday.length > 180) {
-    return { ok: false, error: 'La descripción del regalo de cumpleaños debe tener entre 3 y 180 caracteres.' };
+  if (rewardBday.length > 500) {
+    return { ok: false, error: 'El mensaje del regalo de cumpleaños no puede superar 500 caracteres.' };
+  }
+  if (welcomeMessage.length > 500) {
+    return { ok: false, error: 'El mensaje de bienvenida no puede superar 500 caracteres.' };
   }
   if (whatsappNumber.length > 0 && (whatsappNumber.length < 7 || whatsappNumber.length > 15)) {
     return {
@@ -503,13 +565,17 @@ export async function updateSpaConfig(input: {
     return { ok: false, error: 'Ingresa al menos un correo de seguridad si deseas exigir aprobación al iniciar sesión.' };
   }
 
+  const hasWelcomeColumn = Object.prototype.hasOwnProperty.call(currentRow, 'welcome_message');
+
   const patch: Record<string, unknown> = {
     reward_5_hearts: reward5,
     reward_birthday: rewardBday,
     whatsapp_number: whatsappNumber,
-    whatsapp_template_welcome: whatsappTemplateWelcome || DEFAULT_WHATSAPP_TEMPLATE_WELCOME,
-    whatsapp_template_birthday: whatsappTemplateBirthday || DEFAULT_WHATSAPP_TEMPLATE_BIRTHDAY,
-    whatsapp_template_reminder: whatsappTemplateReminder || DEFAULT_WHATSAPP_TEMPLATE_REMINDER,
+    whatsapp_template_welcome: hasWelcomeColumn
+      ? whatsappTemplateWelcome
+      : encodeWelcomeEnvelope(welcomeMessage, whatsappTemplateWelcome),
+    whatsapp_template_birthday: whatsappTemplateBirthday,
+    whatsapp_template_reminder: whatsappTemplateReminder,
     admin_email: alertEmailPrimary || alertEmailSecondary || DEFAULT_ALERT_EMAIL_PRIMARY,
     alert_email_primary: alertEmailPrimary,
     alert_email_secondary: alertEmailSecondary,
@@ -517,6 +583,10 @@ export async function updateSpaConfig(input: {
     services_json: services,
     updated_at: new Date().toISOString(),
   };
+
+  if (hasWelcomeColumn) {
+    patch.welcome_message = welcomeMessage;
+  }
 
   if (input.newPin && input.newPin.trim().length > 0) {
     const pin = input.newPin.trim();
@@ -1327,7 +1397,7 @@ export async function redeemFiveHeartsReward(
     cliente_id: id,
     cliente_nombre: client.nombre,
     tipo: 'premio_5_corazones',
-    descripcion_premio: config.reward5Hearts,
+    descripcion_premio: config.reward5Hearts.trim() || 'Premio 10 corazones',
     anio: currentYear,
     tarjetas_completadas_despues: nextCompleted,
     admin_actor: adminActor,
@@ -1389,7 +1459,7 @@ export async function redeemBirthdayGift(
     cliente_id: id,
     cliente_nombre: client.nombre,
     tipo: 'regalo_cumpleanos',
-    descripcion_premio: config.rewardBirthday,
+    descripcion_premio: config.rewardBirthday.trim() || 'Regalo de cumpleaños',
     anio: currentYear,
     tarjetas_completadas_despues: client.tarjetas_completadas,
     admin_actor: adminActor,

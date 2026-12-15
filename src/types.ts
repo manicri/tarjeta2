@@ -2,6 +2,7 @@ export interface SpaConfigPublic {
   spaName: string;
   reward5Hearts: string;
   rewardBirthday: string;
+  welcomeMessage: string;
   whatsappNumber: string;
   services: string[];
   whatsappTemplateWelcome: string;
